@@ -1,0 +1,26 @@
+# Context-pinned Qwen4-35B-A3B variant for OpenCode.
+# Build it with:
+#   ollama create qwen4-opencode -f models/Modelfile.qwen4-opencode
+# (The setup scripts build this automatically when WITH_QWEN4=1, and
+# rewrite the FROM line below to the tag they pulled, so a non-default
+# Qwen4 tag pins itself rather than the default tag named below.)
+# Same reasoning as the Flint Modelfile: bake the context in so the
+# runtime default cannot silently shrink it. Qwen4-35B-A3B's native
+# context is 1,048,576, but 131072 is the kit's chosen pin for Biff:
+# the default tag is about 37 GB against a 48 GB GPU allocation on
+# the 64 GB ProArt, leaving headroom for the KV cache. The setup
+# scripts keep Qwen4 on QWEN4_NUM_CTX (fixed at 131072) even when
+# NUM_CTX raises the Flint pin higher.
+#
+# num_predict is 32768 for Qwen4: in thinking mode the model spends
+# generation budget on reasoning before answering, and Qwen's card
+# recommends thinking sampling of temperature 1.0, top_p 0.95, and
+# top_k 20. Ollama's build already defaults to those values, so no
+# sampling parameters are pinned here. Thinking effort is a
+# per-request control (default high; levels xhigh, high, low, off),
+# not a Modelfile parameter.
+
+FROM qwen4
+
+PARAMETER num_ctx 131072
+PARAMETER num_predict 32768

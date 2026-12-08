@@ -32,7 +32,8 @@ except Exception:
 echo "Benchmarking $MODEL_TAG on this machine ($RUNS runs, warm-up included as run 1)"
 EXPECTED_CTX="${NUM_CTX:-131072}"
 case "$MODEL_TAG" in
-  *qwen*) EXPECTED_CTX="${QWEN_NUM_CTX:-131072}" ;;
+  *qwen4*) EXPECTED_CTX="${QWEN4_NUM_CTX:-131072}" ;;
+  *qwen*)  EXPECTED_CTX="${QWEN_NUM_CTX:-131072}" ;;
 esac
 echo "Effective num_ctx (from /api/show): $EFFECTIVE_CTX"
 if [ "$EFFECTIVE_CTX" != "$EXPECTED_CTX" ]; then

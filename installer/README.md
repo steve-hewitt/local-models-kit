@@ -18,7 +18,7 @@ is the same file compiled; see "Running as an EXE" below.
 
 | Verb | What it does |
 | --- | --- |
-| `install` | Preflight, then the steps below, then doctor. Flags: `--no-flint`, `--no-qwen`, `--no-comfyui` (leave a component out), `--with-flint`, `--with-qwen`, `--with-comfyui` (force one in when recorded state has it out), `--set-default` (write the primary pinned model as the OpenCode default; off by default), `--num-ctx N`, `--distro NAME`, `--comfy-root DIR`, `--plan`. |
+| `install` | Preflight, then the steps below, then doctor. Flags: `--no-flint`, `--no-qwen`, `--no-comfyui` (leave a component out), `--with-flint`, `--with-qwen`, `--with-comfyui` (force one in when recorded state has it out), `--with-qwen4` (add the opt-in Qwen4 model; not in the default install), `--no-qwen4` (leave Qwen4 out when recorded state has it in), `--set-default` (write the primary pinned model as the OpenCode default; off by default), `--num-ctx N`, `--distro NAME`, `--comfy-root DIR`, `--plan`. |
 | `doctor` | Checks every recorded claim against the machine. PASS, WARN, or FAIL; a FAIL names the repairing step. |
 | `repair` | Runs only the steps whose checks fail, re-verifies, reports FIX. |
 | `update` | Stub: prints the current version and the releases URL. |
