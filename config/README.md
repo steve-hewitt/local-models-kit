@@ -29,8 +29,10 @@ The installer can write that field for you with `install --set-default`
 (Flint, or Qwen with `--no-flint`). Kit launch scripts pin their own session
 only; bare `opencode` is unaffected.
 
-Only the pinned variants are declared: `flint-opencode:latest` and
-`qwen-opencode:latest`. Each provider's `whitelist` matches its declared
+Only the pinned variants are declared: `flint-opencode:latest`,
+`qwen-opencode:latest`, and, on an install that opted in to Qwen4,
+`qwen4-opencode:latest`. The shipped template carries all three; the
+installer removes the models an install did not choose. Each provider's `whitelist` matches its declared
 models, but current OpenCode still surfaces endpoint-discovered base tags in
 the picker, so pick only the "context-pinned 128K" rows. A base tag
 (`flint:latest`, `qwen3:30b-a3b`) has no `num_ctx` pin and must not be used as
@@ -41,7 +43,9 @@ an agent model.
 - `tool_call: true` is required; without it OpenCode may treat the model as a
   chat model instead of an agent model.
 - `limit.context` and `num_ctx` must agree. The kit default is 131072 (128K).
-- `limit.output` and `num_predict` are per model: Flint 32768, Qwen 8192.
+- `limit.output` and `num_predict` are per model: Flint 32768, Qwen 8192,
+  Qwen4 32768 (its thinking mode spends generation budget on reasoning
+  before answering).
 - No `small_model` pin. Side traffic follows the session's own route instead
   of leaking around the proxy.
 - No `apiKey` anywhere. The stack is local and keyless.

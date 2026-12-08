@@ -91,6 +91,7 @@ jobs:
           families = {
               "Modelfile.flint-opencode": "flint-opencode:latest",
               "Modelfile.qwen-opencode": "qwen-opencode:latest",
+              "Modelfile.qwen4-opencode": "qwen4-opencode:latest",
           }
           for name, key in families.items():
               mf = pathlib.Path("models") / name

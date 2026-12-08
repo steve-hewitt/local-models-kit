@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Added Qwen4-35B-A3B as a third, opt-in model. It is not in the default
+  install: `install --with-qwen4` (or `WITH_QWEN4=1` on the manual script
+  path) pulls the `qwen4` tag (about 37 GB, needs Ollama 0.40.21 or
+  newer) and builds `qwen4-opencode` at num_ctx 131072 and num_predict
+  32768, declared under both the `ollama` and `headroom` providers with
+  matching picker whitelists. A Qwen4-only install is valid, and
+  `--set-default` can name it when it is the only model chosen. The
+  Qwen4 pin stays at 131072 even when NUM_CTX raises Flint.
+
 - Removed `--code-memory none` from the Headroom launch scripts. Headroom
   0.41.0 does not accept that flag for `opencode`; `headroom wrap` forwarded
   it to OpenCode, which exited with "Unrecognized flag: --code-memory".

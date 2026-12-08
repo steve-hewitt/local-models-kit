@@ -17,7 +17,7 @@ vocabulary of the state file, the log, and doctor's report:
   W2 Server env vars in the User environment
   W3 Ollama tray restarted, server answers /api/version
   W4 Base model tags pulled (the chosen models; flint and
-     qwen3:30b-a3b by default)
+     qwen3:30b-a3b by default, qwen4 only when opted in)
   W5 Context-pinned variants built (num_ctx per family)
   W6 Windows-side verify: hello round trip, residency recorded
   B1 .wslconfig managed block: networkingMode=mirrored under [wsl2]
@@ -84,16 +84,21 @@ FLINT_BASE_TAG = "flint"
 FLINT_VARIANT = "flint-opencode"
 QWEN_BASE_TAG = "qwen3:30b-a3b"
 QWEN_VARIANT = "qwen-opencode"
+QWEN4_BASE_TAG = "qwen4"
+QWEN4_VARIANT = "qwen4-opencode"
 
 KIT_PROVIDER_KEYS = ("ollama", "headroom")
 
 DEFAULT_NUM_CTX = 131072
 MAX_NUM_CTX = 262144  # Flint's documented ceiling
 QWEN_NUM_CTX = 131072  # Qwen3-30B-A3B's YaRN ceiling; never raised
+QWEN4_NUM_CTX = 131072  # the kit's chosen Qwen4 pin; never raised
 
 # Download sizes the preflight budgets for, in bytes (setup script
-# figures: flint about 23 GB, qwen about 19 GB), plus fixed spare.
-MODEL_BYTES = {FLINT_BASE_TAG: 23_000_000_000, QWEN_BASE_TAG: 19_000_000_000}
+# figures: flint about 23 GB, qwen about 19 GB, qwen4 about 37 GB),
+# plus fixed spare.
+MODEL_BYTES = {FLINT_BASE_TAG: 23_000_000_000, QWEN_BASE_TAG: 19_000_000_000,
+               QWEN4_BASE_TAG: 37_000_000_000}
 SPARE_BYTES = 10_000_000_000
 
 # ----------------------------------------------------------------------
@@ -190,12 +195,14 @@ def _clean_opencode_version(text: str):
 
 # Template placeholders: replaced at authoring time with the exact
 # contents of models/Modelfile.flint-opencode, models/Modelfile
-# .qwen-opencode and config/opencode.json from the repo, so a compiled
-# manager carries the kit's templates with it. When the manager runs
-# from a repo checkout it prefers the live files (see _load_template).
+# .qwen-opencode, models/Modelfile.qwen4-opencode and
+# config/opencode.json from the repo, so a compiled manager carries
+# the kit's templates with it. When the manager runs from a repo
+# checkout it prefers the live files (see _load_template).
 FLINT_MODELF_TEMPLATE = "# Context-pinned Flint variant for OpenCode.\n# Build it with:\n#   ollama create flint-opencode -f models/Modelfile.flint-opencode\n# Verify with:\n#   ollama show flint-opencode --parameters\n# The setup scripts rewrite this file's FROM line to the tag they\n# pulled (MODEL_TAG) before building, so a non-default Flint tag pins\n# itself rather than the default build named below.\n#\n# Why bake this in instead of relying on client settings?\n# Ollama's runtime context defaults are much smaller than Flint's 262K\n# maximum, and client-side settings do not reliably override them.\n# A Modelfile is the one place the value always wins.\n#\n# 131072 (128K) is the kit default since 2026-11-09: 32K proved\n# unusable for real agent work and 128K is the floor. Flint's own ceiling is 262K; the setup scripts honor NUM_CTX\n# to rebuild this variant higher (they rewrite this line in the temp\n# copy they build from). The KV cache grows linearly with context;\n# see docs/HARDWARE.md before raising it on a 64 GB machine.\n#\n# num_predict is 32768 for Flint: Recursive's model card recommends an\n# output budget of at least 32768 tokens for hard problems, reasoning\n# included. At the old 8192 a hard turn could spend the whole budget\n# thinking and get cut off before answering. Qwen's variant stays 8192.\n\nFROM flint\n\nPARAMETER num_ctx 131072\nPARAMETER num_predict 32768\n"
 QWEN_MODELF_TEMPLATE = "# Context-pinned Qwen3-30B-A3B variant for OpenCode.\n# Build it with:\n#   ollama create qwen-opencode -f models/Modelfile.qwen-opencode\n# (The setup scripts build this automatically when WITH_QWEN=1, and\n# rewrite the FROM line below to the tag they pulled, so a non-default\n# Qwen tag pins itself rather than the default tag named below.)\n# Same reasoning as the Flint Modelfile: bake the context in so the\n# runtime default cannot silently shrink it. 131072 is both the kit\n# default and this model's documented ceiling: Qwen3-30B-A3B is a\n# 32,768-native model that reaches 131,072 with YaRN (Qwen model card\n# and technical report). Do not raise Qwen past it; the setup scripts\n# keep Qwen on QWEN_NUM_CTX (default 131072) even when NUM_CTX raises\n# the Flint pin higher.\n\nFROM qwen3:30b-a3b\n\nPARAMETER num_ctx 131072\nPARAMETER num_predict 8192\n"
-CONFIG_TEMPLATE_JSON = '{\n  "$schema": "https://opencode.ai/config.json",\n  "provider": {\n    "ollama": {\n      "models": {\n        "flint-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 32768\n          },\n          "name": "Flint 40B, context-pinned 128K",\n          "tool_call": true\n        },\n        "qwen-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 8192\n          },\n          "name": "Qwen3 30B A3B, context-pinned 128K",\n          "tool_call": true\n        }\n      },\n      "name": "Ollama (local)",\n      "npm": "@ai-sdk/openai-compatible",\n      "options": {\n        "baseURL": "http://localhost:11434/v1"\n      },\n      "whitelist": [\n        "flint-opencode:latest",\n        "qwen-opencode:latest"\n      ]\n    },\n    "headroom": {\n      "models": {\n        "flint-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 32768\n          },\n          "name": "Flint 40B, context-pinned 128K, via Headroom",\n          "tool_call": true\n        },\n        "qwen-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 8192\n          },\n          "name": "Qwen3 30B A3B, context-pinned 128K, via Headroom",\n          "tool_call": true\n        }\n      },\n      "name": "Headroom proxy (local)",\n      "npm": "@ai-sdk/openai-compatible",\n      "options": {\n        "baseURL": "http://127.0.0.1:8787/v1"\n      },\n      "whitelist": [\n        "flint-opencode:latest",\n        "qwen-opencode:latest"\n      ]\n    }\n  }\n}\n'
+QWEN4_MODELF_TEMPLATE = "# Context-pinned Qwen4-35B-A3B variant for OpenCode.\n# Build it with:\n#   ollama create qwen4-opencode -f models/Modelfile.qwen4-opencode\n# (The setup scripts build this automatically when WITH_QWEN4=1, and\n# rewrite the FROM line below to the tag they pulled, so a non-default\n# Qwen4 tag pins itself rather than the default tag named below.)\n# Same reasoning as the Flint Modelfile: bake the context in so the\n# runtime default cannot silently shrink it. Qwen4-35B-A3B's native\n# context is 1,048,576, but 131072 is the kit's chosen pin for Biff:\n# the default tag is about 37 GB against a 48 GB GPU allocation on\n# the 64 GB ProArt, leaving headroom for the KV cache. The setup\n# scripts keep Qwen4 on QWEN4_NUM_CTX (fixed at 131072) even when\n# NUM_CTX raises the Flint pin higher.\n#\n# num_predict is 32768 for Qwen4: in thinking mode the model spends\n# generation budget on reasoning before answering, and Qwen's card\n# recommends thinking sampling of temperature 1.0, top_p 0.95, and\n# top_k 20. Ollama's build already defaults to those values, so no\n# sampling parameters are pinned here. Thinking effort is a\n# per-request control (default high; levels xhigh, high, low, off),\n# not a Modelfile parameter.\n\nFROM qwen4\n\nPARAMETER num_ctx 131072\nPARAMETER num_predict 32768\n"
+CONFIG_TEMPLATE_JSON = '{\n  "$schema": "https://opencode.ai/config.json",\n  "provider": {\n    "ollama": {\n      "models": {\n        "flint-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 32768\n          },\n          "name": "Flint 40B, context-pinned 128K",\n          "tool_call": true\n        },\n        "qwen-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 8192\n          },\n          "name": "Qwen3 30B A3B, context-pinned 128K",\n          "tool_call": true\n        },\n        "qwen4-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 32768\n          },\n          "name": "Qwen4 35B A3B, context-pinned 128K",\n          "tool_call": true\n        }\n      },\n      "name": "Ollama (local)",\n      "npm": "@ai-sdk/openai-compatible",\n      "options": {\n        "baseURL": "http://localhost:11434/v1"\n      },\n      "whitelist": [\n        "flint-opencode:latest",\n        "qwen-opencode:latest",\n        "qwen4-opencode:latest"\n      ]\n    },\n    "headroom": {\n      "models": {\n        "flint-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 32768\n          },\n          "name": "Flint 40B, context-pinned 128K, via Headroom",\n          "tool_call": true\n        },\n        "qwen-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 8192\n          },\n          "name": "Qwen3 30B A3B, context-pinned 128K, via Headroom",\n          "tool_call": true\n        },\n        "qwen4-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 32768\n          },\n          "name": "Qwen4 35B A3B, context-pinned 128K, via Headroom",\n          "tool_call": true\n        }\n      },\n      "name": "Headroom proxy (local)",\n      "npm": "@ai-sdk/openai-compatible",\n      "options": {\n        "baseURL": "http://127.0.0.1:8787/v1"\n      },\n      "whitelist": [\n        "flint-opencode:latest",\n        "qwen-opencode:latest",\n        "qwen4-opencode:latest"\n      ]\n    }\n  }\n}\n'
 
 STEP_ORDER = ["W1", "W2", "W3", "W4", "W5", "W6", "B1", "B2",
               "L1", "L2", "L3", "L4", "C1", "C2", "C3", "C4"]
@@ -857,19 +864,29 @@ def render_modelfile(template_text: str, from_tag: str, num_ctx: int) -> bytes:
     return text.encode("utf-8")
 
 
-def primary_model(with_flint: bool = True) -> str:
-    """The pinned model a launcher or --set-default uses."""
-    variant = FLINT_VARIANT if with_flint else QWEN_VARIANT
+def primary_model(with_flint: bool = True, with_qwen: bool = True,
+                  with_qwen4: bool = False) -> str:
+    """The pinned model a launcher or --set-default uses: the first
+    chosen variant, in Flint, Qwen, Qwen4 order."""
+    if with_flint:
+        variant = FLINT_VARIANT
+    elif with_qwen:
+        variant = QWEN_VARIANT
+    else:
+        variant = QWEN4_VARIANT
     return f"ollama/{variant}:latest"
 
 
 def render_config(num_ctx: int, qwen_num_ctx: int = QWEN_NUM_CTX,
                   with_flint: bool = True, with_qwen: bool = True,
+                  with_qwen4: bool = False,
+                  qwen4_num_ctx: int = QWEN4_NUM_CTX,
                   set_default: bool = False) -> bytes:
     """The kit's OpenCode provider blocks, with each model's context
     limit and picker label written from the chosen pins, exactly as
     setup.ps1 and setup.sh render them. Qwen keys always get
-    qwen_num_ctx, so raising Flint never drags Qwen past its ceiling,
+    qwen_num_ctx and Qwen4 keys always get qwen4_num_ctx, so raising
+    Flint never drags either Qwen past its pin,
     and each provider's whitelist exactly matches its declared models.
 
     Models the install leaves out are removed from every provider,
@@ -883,18 +900,28 @@ def render_config(num_ctx: int, qwen_num_ctx: int = QWEN_NUM_CTX,
     """
     template = load_template_text("config/opencode.json", CONFIG_TEMPLATE_JSON)
     cfg = json.loads(template)
-    families = []
+    # Exact variant keys, not family prefixes: "qwen4-opencode" also
+    # starts with "qwen", so a prefix test would keep or drop the
+    # wrong Qwen when only one of them is chosen.
+    chosen_keys = []
     if with_flint:
-        families.append("flint")
+        chosen_keys.append(f"{FLINT_VARIANT}:latest")
     if with_qwen:
-        families.append("qwen")
+        chosen_keys.append(f"{QWEN_VARIANT}:latest")
+    if with_qwen4:
+        chosen_keys.append(f"{QWEN4_VARIANT}:latest")
     for provider in cfg.get("provider", {}).values():
         models = provider.get("models", {})
         for key in list(models):
-            if not any(key.startswith(family) for family in families):
+            if key not in chosen_keys:
                 del models[key]
         for key, model in models.items():
-            ctx = qwen_num_ctx if key.startswith("qwen") else num_ctx
+            if key.startswith("qwen4"):
+                ctx = qwen4_num_ctx
+            elif key.startswith("qwen"):
+                ctx = qwen_num_ctx
+            else:
+                ctx = num_ctx
             model.setdefault("limit", {})["context"] = ctx
             if "name" in model:
                 model["name"] = model["name"].replace("128K", ctx_label(ctx))
@@ -903,7 +930,7 @@ def render_config(num_ctx: int, qwen_num_ctx: int = QWEN_NUM_CTX,
         ordered = {}
         if "$schema" in cfg:
             ordered["$schema"] = cfg.pop("$schema")
-        ordered["model"] = primary_model(with_flint)
+        ordered["model"] = primary_model(with_flint, with_qwen, with_qwen4)
         ordered.update(cfg)
         cfg = ordered
     return (json.dumps(cfg, indent=2) + "\n").encode("utf-8")
@@ -1052,7 +1079,8 @@ class Manager:
 
     # ---------- choices ----------
 
-    def resolve_choices(self, with_flint=None, with_qwen=None, num_ctx=None,
+    def resolve_choices(self, with_flint=None, with_qwen=None,
+                        with_qwen4=None, num_ctx=None,
                         distro=None, with_comfyui=None,
                         comfy_root=None, set_default=None) -> dict:
         """CLI flags beat the recorded choices, which beat env and
@@ -1082,6 +1110,10 @@ class Manager:
         chosen_qwen = pick(with_qwen, "with_qwen", "WITH_QWEN", True)
         if isinstance(chosen_qwen, str):
             chosen_qwen = chosen_qwen == "1"
+        # Qwen4 is opt-in: default False, unlike the full-stack models.
+        chosen_qwen4 = pick(with_qwen4, "with_qwen4", "WITH_QWEN4", False)
+        if isinstance(chosen_qwen4, str):
+            chosen_qwen4 = chosen_qwen4 == "1"
         chosen_ctx = pick(num_ctx, "num_ctx", "NUM_CTX", DEFAULT_NUM_CTX)
         chosen_ctx = int(chosen_ctx)
         if not (1024 <= chosen_ctx <= MAX_NUM_CTX):
@@ -1099,18 +1131,22 @@ class Manager:
         choices = {
             "with_flint": bool(chosen_flint),
             "with_qwen": bool(chosen_qwen),
+            "with_qwen4": bool(chosen_qwen4),
             "num_ctx": chosen_ctx,
             "qwen_num_ctx": QWEN_NUM_CTX,
+            "qwen4_num_ctx": QWEN4_NUM_CTX,
             "distro": chosen_distro,
             "with_comfyui": bool(chosen_comfy),
             "comfy_root": str(chosen_comfy_root) if chosen_comfy_root else None,
             "set_default": bool(chosen_default),
         }
-        if not choices["with_flint"] and not choices["with_qwen"]:
+        if not choices["with_flint"] and not choices["with_qwen"] \
+                and not choices["with_qwen4"]:
             raise StepError(
                 "no models chosen: --no-flint and --no-qwen together "
-                "leave the kit with no model to serve; drop one of "
-                "the two flags")
+                "leave the kit with no model to serve (Qwen4 is "
+                "opt-in and was not chosen); drop one of "
+                "the two flags, or add --with-qwen4")
         state["choices"] = choices
         return choices
 
@@ -1127,11 +1163,15 @@ class Manager:
             pulls.append(QWEN_BASE_TAG)
             builds.append((QWEN_VARIANT, QWEN_BASE_TAG, QWEN_NUM_CTX,
                            "qwen"))
+        if choices.get("with_qwen4", False):
+            pulls.append(QWEN4_BASE_TAG)
+            builds.append((QWEN4_VARIANT, QWEN4_BASE_TAG, QWEN4_NUM_CTX,
+                           "qwen4"))
         return pulls, builds
 
     def _primary_variant(self, choices: dict):
         """(variant, its pinned num_ctx) for the first chosen model:
-        Flint when chosen, else Qwen. W6 and L4 verify against it,
+        Flint when chosen, else Qwen, else Qwen4. W6 and L4 verify against it,
         and --set-default uses it as the opt-in default."""
         _pulls, builds = self.desired_models(choices)
         if not builds:
@@ -1165,7 +1205,7 @@ class Manager:
                 f"for the chosen models plus 10 GB spare",
                 "free space on the drive holding your user profile "
                 "(the models live in .ollama there), or leave a model "
-                "out with --no-flint or --no-qwen"))
+                "out with --no-flint, --no-qwen, or --no-qwen4"))
 
         distros = p.wsl_distros()
         if distros is None:
@@ -1475,9 +1515,12 @@ class Manager:
         for variant, from_tag, ctx, family in builds:
             if self._variant_num_ctx(variant) == ctx:
                 continue
+            embedded = {"flint": FLINT_MODELF_TEMPLATE,
+                        "qwen": QWEN_MODELF_TEMPLATE,
+                        "qwen4": QWEN4_MODELF_TEMPLATE}
             template = load_template_text(
                 f"models/Modelfile.{family}-opencode",
-                FLINT_MODELF_TEMPLATE if family == "flint" else QWEN_MODELF_TEMPLATE)
+                embedded[family])
             modelfile = tmp_dir / f"Modelfile.{variant}"
             write_bytes_exact(modelfile, render_modelfile(template, from_tag, ctx))
             result = self.platform.run(
@@ -1961,6 +2004,8 @@ class Manager:
             choices["num_ctx"], choices["qwen_num_ctx"],
             with_flint=choices.get("with_flint", True),
             with_qwen=choices.get("with_qwen", True),
+            with_qwen4=choices.get("with_qwen4", False),
+            qwen4_num_ctx=choices.get("qwen4_num_ctx", QWEN4_NUM_CTX),
             set_default=set_default)
 
     def _desired_config(self) -> bytes:
@@ -1972,7 +2017,9 @@ class Manager:
         kit's default and the state or the exact old template proves
         the kit wrote it. A user who chose the same model by hand is
         left alone."""
-        legacy_model = primary_model(choices.get("with_flint", True))
+        legacy_model = primary_model(choices.get("with_flint", True),
+                                     choices.get("with_qwen", True),
+                                     choices.get("with_qwen4", False))
         if cfg.get("model") != legacy_model:
             return False
         if record.get("default_set_by_kit") and record.get("kit_model"):
@@ -2010,7 +2057,9 @@ class Manager:
                                "present; re-run install or repair")
         if record.get("default_set_by_kit"):
             wanted = record.get("kit_model") or primary_model(
-                choices.get("with_flint", True))
+                choices.get("with_flint", True),
+                choices.get("with_qwen", True),
+                choices.get("with_qwen4", False))
             if cfg.get("model") != wanted:
                 return "drifted", (f"the kit set the default to {wanted!r}, "
                                    f"but the config has {cfg.get('model')!r}")
@@ -2037,7 +2086,9 @@ class Manager:
         kit_cfg = json.loads(self._desired_config())
         merged = merge_kit_providers(existing, kit_cfg)
         set_default = bool(choices.get("set_default", False))
-        wanted = primary_model(choices.get("with_flint", True))
+        wanted = primary_model(choices.get("with_flint", True),
+                               choices.get("with_qwen", True),
+                               choices.get("with_qwen4", False))
 
         current_present = "model" in merged
         current_model = merged.get("model")
@@ -2099,6 +2150,9 @@ class Manager:
             pins.append(f"Flint context {choices['num_ctx']}")
         if choices.get("with_qwen", True):
             pins.append(f"Qwen context {choices['qwen_num_ctx']}")
+        if choices.get("with_qwen4", False):
+            pins.append(
+                f"Qwen4 context {choices.get('qwen4_num_ctx', QWEN4_NUM_CTX)}")
         return (f"config installed ({', '.join(pins)}; {action}"
                 + (f"; previous config backed up to {record.get('backup_path')}"
                    if record.get("backup_path") else "") + ")")
@@ -2521,7 +2575,9 @@ class Manager:
 
         pulls, builds = self.desired_models(
             {"with_flint": bool(choices.get("with_flint", True)),
-             "with_qwen": bool(choices.get("with_qwen")), "num_ctx": num_ctx})
+             "with_qwen": bool(choices.get("with_qwen")),
+             "with_qwen4": bool(choices.get("with_qwen4")),
+             "num_ctx": num_ctx})
         tags = self._server_tags()
         if tags is None:
             add("W4 models", "WARN", "cannot list models right now")
@@ -2674,11 +2730,13 @@ class Manager:
 
     # ---------- verbs ----------
 
-    def verb_install(self, with_flint=None, with_qwen=None, num_ctx=None,
+    def verb_install(self, with_flint=None, with_qwen=None,
+                     with_qwen4=None, num_ctx=None,
                      distro=None, with_comfyui=None, comfy_root=None,
                      set_default=False) -> int:
         choices = self.resolve_choices(with_flint=with_flint,
                                        with_qwen=with_qwen,
+                                       with_qwen4=with_qwen4,
                                        num_ctx=num_ctx, distro=distro,
                                        with_comfyui=with_comfyui,
                                        comfy_root=comfy_root,
@@ -2697,6 +2755,8 @@ class Manager:
             pins.append(f"Flint context {choices['num_ctx']}")
         if choices["with_qwen"]:
             pins.append(f"Qwen context {choices['qwen_num_ctx']}")
+        if choices["with_qwen4"]:
+            pins.append(f"Qwen4 context {choices['qwen4_num_ctx']}")
         self.log(f"Installing Local Models Kit (kit {KIT_VERSION}): "
                  f"models {', '.join(pulls)}, " + ", ".join(pins)
                  + (f", ComfyUI {COMFY_VERSION} at {self._comfy_root()}"
@@ -2991,6 +3051,7 @@ class Manager:
         pulls, builds = self.desired_models(
             {"with_flint": bool(choices.get("with_flint", True)),
              "with_qwen": bool(choices.get("with_qwen")),
+             "with_qwen4": bool(choices.get("with_qwen4")),
              "num_ctx": int(choices.get("num_ctx", DEFAULT_NUM_CTX))})
         if remove_models:
             for variant, _f, _c, _fam in builds:
@@ -3049,9 +3110,11 @@ def print_plan(out=print) -> None:
     out("Choices: the default install is the full stack (Flint, "
         "Qwen, and ComfyUI); --no-flint, --no-qwen, and "
         "--no-comfyui leave a component out (at least one model "
-        "must stay). --num-ctx sets the Flint pin "
-        "(default 131072, max 262144); the Qwen pin is always "
-        "131072. --comfy-root sets where the portable lives. No "
+        "must stay). Qwen4 is opt-in: --with-qwen4 adds it, "
+        "--no-qwen4 leaves it out when recorded state has it in. "
+        "--num-ctx sets the Flint pin "
+        "(default 131072, max 262144); the Qwen and Qwen4 pins are "
+        "always 131072. --comfy-root sets where the portable lives. No "
         "top-level model is written unless --set-default is passed.")
     out("Preflight first: Windows build, disk space, WSL and distro, "
         "network, the Ollama endpoint. All blockers print at once.")
@@ -3093,6 +3156,12 @@ def main(argv=None) -> int:
                                 "recorded state has it out)")
     p_install.add_argument("--no-qwen", action="store_true",
                            help="leave the Qwen model out of this install")
+    p_install.add_argument("--with-qwen4", action="store_true",
+                           help="include the Qwen4 model (opt-in; not "
+                                "in the default install; also the way "
+                                "back in when recorded state has it out)")
+    p_install.add_argument("--no-qwen4", action="store_true",
+                           help="leave the Qwen4 model out of this install")
     p_install.add_argument("--num-ctx", type=int, default=None)
     p_install.add_argument("--distro", default=None)
     p_install.add_argument("--with-comfyui", action="store_true",
@@ -3107,9 +3176,10 @@ def main(argv=None) -> int:
     p_install.add_argument("--set-default", action="store_true",
                            help="make the primary pinned model the "
                                 "top-level OpenCode default (Flint, "
-                                "or Qwen with --no-flint); without "
-                                "this flag an existing model field "
-                                "is left alone")
+                                "or Qwen with --no-flint, or Qwen4 "
+                                "when it is the only model chosen); "
+                                "without this flag an existing model "
+                                "field is left alone")
     p_install.add_argument("--root", default=None)
     p_install.add_argument("--plan", action="store_true",
                            help="print the step plan and exit (runs anywhere)")
@@ -3161,10 +3231,13 @@ def main(argv=None) -> int:
                 False if args.no_flint else None)
             with_qwen = True if args.with_qwen else (
                 False if args.no_qwen else None)
+            with_qwen4 = True if args.with_qwen4 else (
+                False if args.no_qwen4 else None)
             with_comfyui = True if args.with_comfyui else (
                 False if args.no_comfyui else None)
             return manager.verb_install(with_flint=with_flint,
                                         with_qwen=with_qwen,
+                                        with_qwen4=with_qwen4,
                                         num_ctx=args.num_ctx,
                                         distro=args.distro,
                                         with_comfyui=with_comfyui,

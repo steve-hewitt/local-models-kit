@@ -35,6 +35,13 @@ picker options, and an existing `model` field is left alone. Add
 and `--no-comfyui` opt-outs. The compiled `local-models-kit.exe` is the same
 program; see [installer/README.md](installer/README.md).
 
+Qwen4-35B-A3B is a third model, and it is opt-in: it is not part of the
+default install. Add `--with-qwen4` to the install command (or
+`WITH_QWEN4=1` on the manual script path) to pull the `qwen4` tag
+(about 37 GB) and build its `qwen4-opencode` variant at the same 128K
+pin, declared under both providers like the other models. Qwen4 needs
+Ollama 0.40.21 or newer.
+
 The first run downloads both models (about 42 GB) plus the ComfyUI archive and
 model files (about 21 GB). Give it time; do not kill it at the first quiet
 minute.
@@ -67,7 +74,9 @@ outside the agent. That is the end-to-end check.
 Flint and Qwen are co-equal, and neither is a startup default. Both are
 installed, both pin 128K context, and both appear under the `ollama` and
 `headroom` providers. Pick either in `/models` inside OpenCode, or per run
-with `opencode run -m ollama/qwen-opencode:latest`.
+with `opencode run -m ollama/qwen-opencode:latest`. An install that opted
+in to Qwen4 adds `ollama/qwen4-opencode:latest` (and its Headroom twin) to
+the same picker.
 
 To set a startup default yourself, add
 `"model": "ollama/flint-opencode:latest"` (or
@@ -111,6 +120,6 @@ Details: [docs/reference/VALIDATION.md](docs/reference/VALIDATION.md).
 
 ## License
 
-MIT for the kit code and docs. Flint is Apache 2.0 (Recursive); Qwen3 is
-Apache 2.0 (Alibaba). Headroom is Apache 2.0. Ollama is MIT. OpenCode has its
+MIT for the kit code and docs. Flint is Apache 2.0 (Recursive); Qwen3 and
+Qwen4 are Apache 2.0 (Alibaba). Headroom is Apache 2.0. Ollama is MIT. OpenCode has its
 own license; this kit only ships configuration for it.
