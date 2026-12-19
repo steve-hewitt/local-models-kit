@@ -13,14 +13,17 @@ direct path ran end to end on the target hardware; a from-empty installer run
 (2026-11-26, Python manager) passed the ComfyUI GPU gates as well. The
 Headroom toggle ran live on hardware 2026-11-26, and hello-agent went green
 via both the direct path (Qwen) and the wrapped path (Flint) the same day;
-every hands-on checklist box below is now checked. Still open: `switch` and
+every hands-on checklist box below is now checked. The opt-in Qwen4 model
+validated on the target hardware 2026-12-19 (install, pin, direct agent
+session, hello-agent green); its Headroom twin is declared in config but a
+live wrapped Qwen4 run is still unrun. Still open: `switch` and
 the compare-harness ranking are unvalidated, the new kit's own `uninstall`,
 `repair`, the compiled EXE, and the all-Windows topology are unrun, and two
 claims failed on the fresh install (the picker whitelist does not hide base
 tags, and `launch-headroom.sh` carries a flag Headroom 0.41.0 no longer
 accepts for opencode).
 
-Last updated: 2026-11-26.
+Last updated: 2026-12-19.
 
 ## Claims
 
@@ -43,7 +46,7 @@ Last updated: 2026-11-26.
 | Qwen3-30B-A3B exists on Ollama as `qwen3:30b-a3b`, about 19 GB | Doc-verified | Ollama tags page and registry manifest, 2026-10-22 |
 | Ollama can keep several models resident, up to `OLLAMA_MAX_LOADED_MODELS` | Doc-verified | Ollama docs, 2026-10-23. The kit recommends `1` on 64 GB so one model evicts the other. |
 | Qwen as a first-class model (install, pin, picker) | **Validated** (install and pin; agent session unrun) | The pinned entry appeared in the picker on 2026-11-09. The 2026-11-25 installer run pulled `qwen3:30b-a3b`, built `qwen-opencode`, and verified `num_ctx 131072` in W5 and doctor. |
-| Qwen4-35B-A3B as an opt-in third model (install with `--with-qwen4`, pin at 131072, picker under both providers) | **Unvalidated** | Model facts doc-verified from the official Qwen Hugging Face card and the Ollama library, 2026-12-03 to 2026-12-05: `qwen4` default tag is the 35B-A3B Q4_K_M build at about 37 GB, native context 1,048,576, Apache 2.0, needs Ollama 0.40.21 or newer. The kit side is covered by the manager behavior suite and CI template guards; no hardware run with Qwen4 yet, so the install, pin, and agent session are all pending a run on the target hardware. |
+| Qwen4-35B-A3B as an opt-in third model (install with `--with-qwen4`, pin at 131072, picker under both providers) | **Validated** (direct path; Headroom twin declared, live wrapped run unrun) | Model facts doc-verified from the official Qwen Hugging Face card and the Ollama library, 2026-12-03 to 2026-12-05: `qwen4` default tag is the 35B-A3B Q4_K_M build at about 37 GB, native context 1,048,576, Apache 2.0, needs Ollama 0.40.21 or newer. Hardware run 2026-12-19 on the target machine, Ollama upgraded 0.40.18 to 0.40.24 first: `install --with-qwen4` pulled `qwen4`, built `qwen4-opencode`, installed the three-model config under both providers, and doctor finished 14 PASS, 1 WARN (the designed VRAM conflict row), 0 FAIL, with all three variants pin-verified at num_ctx 131072. A direct OpenCode session as `ollama/qwen4-opencode:latest` answered, and `ollama ps` showed qwen4-opencode resident at 22 GB, 100% GPU, CONTEXT 131072, well under the 36 GB on disk and the 48 GB GPU allocation. hello-agent went green via the direct path the same day: the agent fixed the `mul` line, removed the now-stale BUG comment (a 2-line diff, the same deviation as the 2026-11-26 wrapped Flint run), recovered from missing `python` and `pytest` by running `python3 test_calc.py`, and the tests were verified green outside the agent. Two findings from this run, fixed in the follow-up commit on this branch: the preflight disk budget counted models already on disk, and the W4 pull step gave no progress or heartbeat during a long pull. |
 | 128K is the context floor for agent work; kit default pin is 131072 | **Validated** | Default pin is 131072 for both models; Qwen's YaRN ceiling is 131072. Hardware proof: doctor read `context_length 131072` from `/api/ps` and both variants pin-verified. |
 | OpenCode's picker can surface served models the config does not declare | **Validated** (surfacing); whitelist effect **failed** on the target install | The 2026-11-09 picker showed raw base tags. The config now uses an exact `whitelist`. Visual check 2026-11-26, on the provably fresh from-empty install: the picker still shows 3 local rows per model: the pinned variant under `ollama`, the pinned variant under `headroom`, AND the raw base tag (`flint:latest`, `qwen3:30b-a3b`) under Ollama (local). The whitelist does not hide endpoint-discovered base tags on this OpenCode build, so the kit's picker-hiding claim does not hold; picking a base tag still runs unpinned at the runtime default context. |
 | Standalone `headroom proxy` accepts `--openai-api-url`, and wrap's provider is named `headroom` at `127.0.0.1:<port>/v1` | Doc-verified | Headroom's OpenCode guide, 2026-10-22 |
@@ -83,6 +86,9 @@ need a figure or a hardware run stay open.
 - [x] During a `headroom/qwen-opencode:latest` session, `ollama ps` shows Qwen as the only resident model (2026-11-26: qwen-opencode:latest, 31 GB, 100% GPU, CONTEXT 131072)
 - [x] flint-opencode rebuilt after the output-cap change; `ollama show flint-opencode --parameters` shows `num_predict 32768` (2026-11-26, built by the from-empty reinstall)
 - [x] qwen-opencode verified: `ollama show qwen-opencode --parameters` shows `num_predict 8192` (2026-11-26)
+- [x] Qwen4 opt-in install on the target hardware: `install --with-qwen4` pulled `qwen4` (36 GB on disk), built `qwen4-opencode`, doctor 14 PASS, 1 WARN (designed VRAM conflict), 0 FAIL (2026-12-19, Ollama 0.40.24)
+- [x] Qwen4 direct agent session: `ollama/qwen4-opencode:latest` answered in OpenCode; `ollama ps` showed 22 GB resident, 100% GPU, CONTEXT 131072 (2026-12-19)
+- [x] Qwen4 hello-agent green via the direct path, verified outside the agent; diff was the `mul` fix plus removal of the stale BUG comment (2026-12-19)
 
 When a box gets checked, update the matching claim above with the date and the
 machine.
