@@ -67,6 +67,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -1022,6 +1023,8 @@ class Manager:
         self.log_path = self.root / "logs" / "manager.log"
         self.state = None
         self.retry_hint = "local-models-kit install"
+        # How often a long model pull reports that it is still alive.
+        self.pull_heartbeat_seconds = 60.0
 
     # ---------- output and state ----------
 
@@ -1196,13 +1199,25 @@ class Manager:
                 "manual path, not an automated one)"))
 
         pulls, _builds = self.desired_models(choices)
-        needed = sum(MODEL_BYTES[t] for t in pulls) + SPARE_BYTES
+        # Budget only the models still to pull. A model already on
+        # disk needs no new room, so counting it again would block an
+        # add-one-model install (the Qwen4 opt-in on a machine that
+        # already has Flint and Qwen) on space it will never use.
+        # When no probe can list the installed models, budget every
+        # chosen model: that is the fresh-install case, where the
+        # full figure is the honest one.
+        present = self._server_tags()
+        missing = pulls if present is None else [
+            t for t in pulls if normalize_tag(t) not in present]
+        needed = sum(MODEL_BYTES[t] for t in missing) + SPARE_BYTES
         free = p.free_disk_bytes(p.user_profile_dir())
         if free < needed:
+            still = (", ".join(missing) if missing
+                     else "none; every chosen model is already pulled")
             blockers.append((
                 "Disk space",
                 f"{free // 1_000_000_000} GB free, {needed // 1_000_000_000} GB needed "
-                f"for the chosen models plus 10 GB spare",
+                f"for the models still to pull ({still}) plus 10 GB spare",
                 "free space on the drive holding your user profile "
                 "(the models live in .ollama there), or leave a model "
                 "out with --no-flint, --no-qwen, or --no-qwen4"))
@@ -1462,6 +1477,36 @@ class Manager:
             return "missing", "not pulled: " + ", ".join(missing)
         return "ok", "pulled: " + ", ".join(pulls)
 
+    def _pull_with_heartbeat(self, tag: str, attempt: int):
+        """One ollama pull, with a sign of life while it runs.
+
+        The platform captures the pull's output, so ollama's own
+        progress bar never reaches the console: without this, a
+        37 GB pull is indistinguishable from a hang for as long as
+        it takes. Name the pull and its size up front, then report
+        elapsed time once a minute until it returns."""
+        size_gb = MODEL_BYTES[tag] // 1_000_000_000
+        self.log(f"W4 pulling {tag} (about {size_gb} GB, attempt "
+                 f"{attempt} of 3); this can take many minutes and "
+                 f"ollama's progress is captured, so expect quiet "
+                 f"stretches between heartbeats")
+        started = time.monotonic()
+        finished = threading.Event()
+
+        def heartbeat():
+            while not finished.wait(self.pull_heartbeat_seconds):
+                elapsed = int(time.monotonic() - started)
+                self.log(f"W4 still pulling {tag}: "
+                         f"{elapsed // 60} min {elapsed % 60:02d} s elapsed")
+
+        watcher = threading.Thread(target=heartbeat, daemon=True)
+        watcher.start()
+        try:
+            return self.platform.run(["ollama", "pull", tag], timeout=3600)
+        finally:
+            finished.set()
+            watcher.join()
+
     def apply_w4(self):
         self._maybe_fail("W4")
         choices = self.load_state()["choices"]
@@ -1473,7 +1518,7 @@ class Manager:
                 continue
             last_err = ""
             for attempt in range(1, 4):
-                result = self.platform.run(["ollama", "pull", tag], timeout=3600)
+                result = self._pull_with_heartbeat(tag, attempt)
                 if result.rc == 0:
                     break
                 last_err = result.err.decode("utf-8", errors="replace").strip()

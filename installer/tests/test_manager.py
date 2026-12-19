@@ -19,6 +19,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -167,6 +168,26 @@ class TestInstall(ManagerCase):
         self.assertEqual(self.install(distro="Debian"), 1)
         self.assertTrue(any("WSL distro" in l and "Debian" in l
                             for l in self.lines))
+
+    def test_preflight_budgets_only_models_still_to_pull(self):
+        # Flint and Qwen already on disk, Qwen4 the only new pull:
+        # the budget is Qwen4 plus spare (47 GB), not all three
+        # models plus spare (89 GB).
+        self.platform.ollama_installed = True
+        self.platform.server_running = True
+        self.platform.tags = {"flint:latest": {"num_ctx": None},
+                              "qwen3:30b-a3b": {"num_ctx": None}}
+        self.platform.free_bytes = 40_000_000_000
+        self.assertEqual(self.install(with_qwen4=True), 1)
+        self.assertTrue(any("Disk space" in l and "47 GB needed" in l
+                            and "qwen4" in l for l in self.lines),
+                        self.lines)
+        self.assertEqual(self.platform.pulled, [])
+
+        self.platform.free_bytes = 50_000_000_000
+        self.new_manager()
+        self.assertEqual(self.install(with_qwen4=True), 0)
+        self.assertEqual(self.platform.pulled, ["qwen4"])
 
 
 class TestDoctorRepair(ManagerCase):
@@ -840,6 +861,28 @@ class TestQwen4Install(ManagerCase):
             self.assertIn("qwen4-opencode:latest", provider["whitelist"])
         state = json.loads((self.root / "state.json").read_bytes())
         self.assertTrue(state["choices"]["with_qwen4"])
+
+    def test_pull_announces_itself_and_heartbeats(self):
+        # A captured-output pull must not look like a hang: the start
+        # line names the model and size, and a heartbeat reports
+        # elapsed time while the pull is still running.
+        self.mgr.pull_heartbeat_seconds = 0.05
+        real_run = self.platform.run
+
+        def slow_pull(argv, timeout=None, input_bytes=None):
+            if [str(a) for a in argv[:2]] == ["ollama", "pull"]:
+                time.sleep(0.3)
+            return real_run(argv, timeout=timeout,
+                            input_bytes=input_bytes)
+
+        self.platform.run = slow_pull
+        self.assertEqual(self.install(with_flint=False, with_qwen=False,
+                                      with_qwen4=True), 0)
+        self.assertTrue(any(l.startswith("W4 pulling qwen4")
+                            and "37 GB" in l for l in self.lines),
+                        self.lines)
+        self.assertTrue(any(l.startswith("W4 still pulling qwen4")
+                            for l in self.lines), self.lines)
 
     def test_qwen4_only_install_is_valid(self):
         self.assertEqual(self.install(with_flint=False, with_qwen=False,
