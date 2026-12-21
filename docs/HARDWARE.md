@@ -63,9 +63,12 @@ roughly 43 GB spare. Its native context is 1,048,576, but the kit
 pins 131072 like every other model: 128K is the kit floor, and the
 hybrid sliding-window attention keeps the KV cache cheap at that
 pin. Dense means every parameter is active per token, but the model
-is small enough that fit is not the question; speed and agent
-quality on the target hardware are unvalidated. Spark needs Ollama
-0.34.1 or newer, which the kit target already covers.
+is small enough that fit is not the question. Measured on the target
+machine 2026-12-21 at the 128K pin: resident 5.5 GB at 100% GPU,
+bench median decode 28.2 tok/s and prefill 970.4 tok/s with ComfyUI
+still resident holding 5 GB, so not clean-room numbers. Agent
+quality beyond an exact-reply smoke is unvalidated. Spark needs
+Ollama 0.34.1 or newer, which the kit target already covers.
 
 ## Context settings ladder
 
