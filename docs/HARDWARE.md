@@ -50,8 +50,12 @@ Muse Glimmer 1.5 is a 29.6B dense model; the default Ollama tag is
 about 19 GB, so it fits inside the 48 GB GPU allocation with roughly
 29 GB spare for its KV cache at the 128K pin. Dense means every
 parameter is active per token, so expect slower generation than the
-mixture-of-experts models in this kit; speed on the target hardware
-is unvalidated. Glimmer needs Ollama 0.40.25 or newer.
+mixture-of-experts models in this kit. Measured 2026-12-21 on the
+target machine: median decode 15.4 tok/s and prefill 645.1 tok/s at
+the 131072 pin with ComfyUI resident, and `ollama ps` reported
+glimmer-opencode at 3.3 GB, 100% GPU, CONTEXT 131072, far below the
+19 GB tag and recorded as reported. Glimmer needs Ollama 0.40.25 or
+newer.
 
 ## Spark and the GPU allocation
 
