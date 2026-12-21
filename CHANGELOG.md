@@ -7,9 +7,9 @@
   manual script path) pulls the `muse-glimmer-1.5` tag (about 19 GB)
   and builds `glimmer-opencode` at num_ctx 131072 and num_predict
   32768, declared under both the `ollama` and `headroom` providers
-  with matching picker whitelists. Glimmer needs Ollama 0.40.25 or
-  newer; choosing it raises the installer's W1 version floor to
-  0.40.25, and installs that did not opt in keep the 0.40.8 floor. A
+  with matching picker whitelists. Ollama 0.40.25, the first release
+  with Glimmer support, is now the kit target for every install: the
+  W1 version floor is 0.40.25 whether or not Glimmer is chosen. A
   Glimmer-only install is valid, and `--set-default` can name it when
   it is the only model chosen. The Glimmer pin stays at 131072 even
   when NUM_CTX raises Flint. Live validation on the target hardware

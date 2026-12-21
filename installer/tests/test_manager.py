@@ -1000,34 +1000,35 @@ class TestGlimmerInstall(ManagerCase):
                              ["glimmer-opencode:latest",
                               "qwen4-opencode:latest"])
 
-    def test_old_ollama_blocks_glimmer_install_at_w1(self):
-        # Ollama 0.40.24 cannot load Glimmer. W1 tries the winget
-        # upgrade path; when the version is still below the Glimmer
-        # floor afterwards, the install stops with the floor named
-        # instead of pulling a model that cannot load.
+    def test_old_ollama_blocks_install_at_w1(self):
+        # The kit targets Ollama 0.40.25 for every install. W1 tries
+        # the winget upgrade path; when the version is still below
+        # the floor afterwards, the install stops with the floor
+        # named instead of pulling models on an old runtime.
         self.platform.ollama_installed = True
         self.platform.server_running = True
         self.platform.ollama_version = (0, 40, 24)
         with self.assertRaises(mgr.StepError) as ctx:
             self.install(with_glimmer=True)
         self.assertIn("0.40.25", str(ctx.exception))
-        self.assertIn("Glimmer", str(ctx.exception))
         self.assertEqual(self.platform.pulled, [])
 
-    def test_old_ollama_is_fine_without_glimmer(self):
-        # The higher floor binds only installs that opted in.
+    def test_old_ollama_blocks_default_install_too(self):
+        # The floor is the kit target, not a Glimmer-only gate.
+        self.platform.ollama_installed = True
+        self.platform.server_running = True
         self.platform.ollama_version = (0, 40, 24)
-        self.assertEqual(self.install(), 0)
-        self.assert_doctor_healthy()
+        with self.assertRaises(mgr.StepError):
+            self.install()
+        self.assertEqual(self.platform.pulled, [])
 
-    def test_doctor_fails_w1_when_glimmer_chosen_and_ollama_old(self):
+    def test_doctor_fails_w1_when_ollama_old(self):
         self.assertEqual(self.install(with_glimmer=True), 0)
         self.platform.ollama_version = (0, 40, 24)
         items = self.new_manager().doctor_items()
         w1 = [i for i in items if i["name"] == "W1 ollama"][0]
         self.assertEqual(w1["status"], "FAIL")
         self.assertIn("0.40.25", w1["detail"])
-        self.assertIn("Glimmer", w1["detail"])
 
     def test_preflight_budgets_glimmer_only_when_missing(self):
         # Flint and Qwen already on disk, Glimmer the only new pull:

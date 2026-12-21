@@ -78,8 +78,7 @@ from pathlib import Path
 KIT_VERSION = "1.0.0"  # first public release
 MANAGER_VERSION = "1.0.0"  # public release; validated on the target hardware, 2026-11-25
 
-MIN_OLLAMA = (0, 40, 8)
-MIN_OLLAMA_GLIMMER = (0, 40, 25)  # first Ollama with Glimmer support
+MIN_OLLAMA = (0, 40, 25)  # kit target; first Ollama with Glimmer support
 MIN_WINDOWS_BUILD = 22621  # Windows 11 22H2: mirrored networking floor
 OLLAMA_API = "http://localhost:11434"
 
@@ -217,7 +216,7 @@ STEP_ORDER = ["W1", "W2", "W3", "W4", "W5", "W6", "B1", "B2",
 
 STEP_PLAN = {
     "W1": ("Ollama installed via winget",
-           "ollama --version parses and is at least 0.40.8"),
+           "ollama --version parses and is at least 0.40.25"),
     "W2": ("Server env vars set (User scope)",
            "OLLAMA_MAX_LOADED_MODELS=1 and OLLAMA_CONTEXT_LENGTH match the chosen context"),
     "W3": ("Ollama tray restarted",
@@ -1404,26 +1403,14 @@ class Manager:
 
     # ---------- W1: Ollama installed ----------
 
-    def _ollama_floor(self):
-        """The Ollama version floor for the recorded choices. The
-        base floor always applies; choosing Glimmer raises it to the
-        first release that can load Glimmer. Installs that did not
-        opt in to Glimmer are never held to the higher floor."""
-        choices = self.load_state().get("choices", {})
-        if choices.get("with_glimmer"):
-            return MIN_OLLAMA_GLIMMER
-        return MIN_OLLAMA
 
     def check_w1(self):
         version = self._ollama_version()
         if version is None:
             return "missing", "ollama is not on PATH"
-        floor = self._ollama_floor()
-        if version < floor:
-            note = (" (the first release with Glimmer support)"
-                    if floor == MIN_OLLAMA_GLIMMER else "")
+        if version < MIN_OLLAMA:
             return "drifted", (f"ollama {'.'.join(map(str, version))} is older "
-                               f"than {'.'.join(map(str, floor))}{note}")
+                               f"than {'.'.join(map(str, MIN_OLLAMA))}")
         return "ok", f"ollama {'.'.join(map(str, version))}"
 
     def apply_w1(self):
@@ -1439,14 +1426,11 @@ class Manager:
                 + result.err.decode("utf-8", errors="replace").strip()
                 + " (or install it from https://ollama.com/download and re-run)")
         version = self._ollama_version()
-        floor = self._ollama_floor()
-        if version is not None and version < floor:
+        if version is not None and version < MIN_OLLAMA:
             raise StepError(
                 f"winget ran, but ollama is still "
                 f"{'.'.join(map(str, version))}, older than "
-                f"{'.'.join(map(str, floor))}"
-                + (" (the first release with Glimmer support)"
-                   if floor == MIN_OLLAMA_GLIMMER else "")
+                f"{'.'.join(map(str, MIN_OLLAMA))}"
                 + "; update Ollama from https://ollama.com/download "
                 "and re-run install")
         if version is None:
@@ -2657,16 +2641,12 @@ class Manager:
         distro = self._distro_name()
 
         version = self._ollama_version()
-        floor = self._ollama_floor()
         if version is None:
             add("W1 ollama", "FAIL", "ollama is not on PATH", "W1")
-        elif version < floor:
-            note = (" (the first release with Glimmer support; this "
-                    "install opted in to Glimmer)"
-                    if floor == MIN_OLLAMA_GLIMMER else "")
+        elif version < MIN_OLLAMA:
             add("W1 ollama", "FAIL",
                 f"ollama {'.'.join(map(str, version))} is older than "
-                f"{'.'.join(map(str, floor))}{note}", "W1")
+                f"{'.'.join(map(str, MIN_OLLAMA))}", "W1")
         else:
             add("W1 ollama", "PASS", f"ollama {'.'.join(map(str, version))}")
 
@@ -3233,7 +3213,7 @@ def print_plan(out=print) -> None:
         "must stay). Qwen4 and Glimmer are opt-in: --with-qwen4 and "
         "--with-glimmer add them, --no-qwen4 and --no-glimmer leave "
         "them out when recorded state has them in. Glimmer needs "
-        "Ollama 0.40.25 or newer; choosing it raises the W1 floor. "
+        "The kit targets Ollama 0.40.25 or newer for every install. "
         "--num-ctx sets the Flint pin "
         "(default 131072, max 262144); the Qwen, Qwen4, and Glimmer "
         "pins are always 131072. --comfy-root sets where the "

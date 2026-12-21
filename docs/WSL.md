@@ -44,8 +44,8 @@ winget install Ollama.Ollama
 winget install Git.Git
 ```
 
-Ollama 0.40.8 or newer is required; Flint support landed 2026-10-21, and Qwen3
-also needs a modern build.
+Ollama 0.40.25 or newer is required; it is the kit target and the first
+release with Glimmer support.
 
 ### Step 3. Set the server environment and restart Ollama
 

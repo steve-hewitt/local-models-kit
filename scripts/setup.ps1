@@ -43,7 +43,7 @@ $NumCtx = if ($env:NUM_CTX) { $env:NUM_CTX } else { "131072" }
 $QwenNumCtx = if ($env:QWEN_NUM_CTX) { $env:QWEN_NUM_CTX } else { "131072" }
 $Qwen4NumCtx = if ($env:QWEN4_NUM_CTX) { $env:QWEN4_NUM_CTX } else { "131072" }
 $GlimmerNumCtx = if ($env:GLIMMER_NUM_CTX) { $env:GLIMMER_NUM_CTX } else { "131072" }
-$MinOllama = [version]"0.40.8"
+$MinOllama = [version]"0.40.25"
 
 # $ErrorActionPreference = "Stop" does not stop on a native command's
 # nonzero exit code. Check $LASTEXITCODE after every ollama call instead.

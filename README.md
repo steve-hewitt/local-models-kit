@@ -46,9 +46,8 @@ Muse Glimmer 1.5 is a fourth model, also opt-in. Add `--with-glimmer`
 to the install command (or `WITH_GLIMMER=1` on the manual script path)
 to pull the `muse-glimmer-1.5` tag (about 19 GB) and build its
 `glimmer-opencode` variant at the same 128K pin, declared under both
-providers like the other models. Glimmer needs Ollama 0.40.25 or
-newer; choosing it raises the installer's Ollama version floor to
-0.40.25, while installs that did not opt in keep the lower floor.
+providers like the other models. The kit targets Ollama 0.40.25 or
+newer for every install; it is the first release with Glimmer support.
 
 The first run downloads both models (about 42 GB) plus the ComfyUI archive and
 model files (about 21 GB). Give it time; do not kill it at the first quiet

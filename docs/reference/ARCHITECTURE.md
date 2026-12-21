@@ -6,7 +6,7 @@
 - Local model server. OpenAI-compatible API at `http://localhost:11434/v1`, native API at `/api`.
 - Handles model download, quantization selection, and the KV cache.
 - Key environment: `OLLAMA_CONTEXT_LENGTH` sets the server-side context ceiling. The Modelfile `num_ctx` pins it per model and wins where they disagree in practice.
-- Minimum version for this kit: **0.40.8** (2026-10-21). Flint's architecture support landed in llama.cpp on 2026-10-21, and Qwen3 also needs a modern build; inference builds older than the architecture they are asked to load fail in confusing ways. Treat the version check as step zero, not an afterthought.
+- Minimum version for this kit: **0.40.25**, the kit target and first release with Glimmer support. Flint's architecture support landed in llama.cpp on 2026-10-21, and Qwen3 also needs a modern build; inference builds older than the architecture they are asked to load fail in confusing ways. Treat the version check as step zero, not an afterthought.
 
 ### Models (Flint 40B and Qwen3-30B-A3B)
 

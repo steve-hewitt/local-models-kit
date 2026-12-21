@@ -7,7 +7,7 @@ Ordered by how likely each one is to bite on a fresh install.
 Your inference build predates the model. Flint support landed 2026-10-21;
 Qwen3 also needs a modern build.
 
-Fix: update Ollama to 0.40.8 or newer, restart the service, pull again. Confirm
+Fix: update Ollama to 0.40.25 or newer, restart the service, pull again. Confirm
 the version before debugging anything else.
 
 ## 2. Wrapped path returns 401 Incorrect API key provided

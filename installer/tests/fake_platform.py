@@ -39,7 +39,7 @@ class FakePlatform(Platform):
         self.wsl_broken = False
         self.bridge_ok = True
         self.ollama_installed = False
-        self.ollama_version = (0, 40, 8)
+        self.ollama_version = (0, 40, 25)
         self.server_running = False
         self.tags = {}       # normalized name -> {"num_ctx": int or None}
         self.ps_models = []  # entries shaped like /api/ps models
