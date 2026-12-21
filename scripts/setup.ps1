@@ -20,7 +20,9 @@ $ModelTag = if ($env:MODEL_TAG) { $env:MODEL_TAG } else { "flint" }
 # tag that was pulled: the shipped Modelfiles hardcode a FROM line for
 # the family default, so building from one directly would pull and pin
 # that default even when MODEL_TAG names another tag in the family.
-if ($ModelTag -like "qwen4*") {
+if ($ModelTag -like "muse-glimmer*" -or $ModelTag -like "glimmer*") {
+    $Modelfile = "models/Modelfile.glimmer-opencode"; $DefaultCustom = "glimmer-opencode"
+} elseif ($ModelTag -like "qwen4*") {
     $Modelfile = "models/Modelfile.qwen4-opencode"; $DefaultCustom = "qwen4-opencode"
 } elseif ($ModelTag -like "qwen*") {
     $Modelfile = "models/Modelfile.qwen-opencode"; $DefaultCustom = "qwen-opencode"
@@ -40,6 +42,7 @@ $CustomTag = if ($env:CUSTOM_MODEL_TAG) { $env:CUSTOM_MODEL_TAG } else { $Defaul
 $NumCtx = if ($env:NUM_CTX) { $env:NUM_CTX } else { "131072" }
 $QwenNumCtx = if ($env:QWEN_NUM_CTX) { $env:QWEN_NUM_CTX } else { "131072" }
 $Qwen4NumCtx = if ($env:QWEN4_NUM_CTX) { $env:QWEN4_NUM_CTX } else { "131072" }
+$GlimmerNumCtx = if ($env:GLIMMER_NUM_CTX) { $env:GLIMMER_NUM_CTX } else { "131072" }
 $MinOllama = [version]"0.40.8"
 
 # $ErrorActionPreference = "Stop" does not stop on a native command's
@@ -127,7 +130,7 @@ CheckNative "ollama pull $ModelTag"
 $BuiltName = $null
 $BuiltFrom = $null
 if ($Modelfile) {
-    $PrimaryCtx = if ($ModelTag -like "qwen4*") { $Qwen4NumCtx } elseif ($ModelTag -like "qwen*") { $QwenNumCtx } else { $NumCtx }
+    $PrimaryCtx = if ($ModelTag -like "muse-glimmer*" -or $ModelTag -like "glimmer*") { $GlimmerNumCtx } elseif ($ModelTag -like "qwen4*") { $Qwen4NumCtx } elseif ($ModelTag -like "qwen*") { $QwenNumCtx } else { $NumCtx }
     BuildVariant $CustomTag $ModelTag $Modelfile $PrimaryCtx
     $BuiltName = $CustomTag
     $BuiltFrom = $ModelTag
@@ -165,6 +168,25 @@ if ($env:WITH_QWEN4 -eq "1") {
     }
 }
 
+# --- Optional Glimmer model (opt-in, not part of the default install) -------
+if ($env:WITH_GLIMMER -eq "1") {
+    $GlimmerTag = if ($env:GLIMMER_TAG) { $env:GLIMMER_TAG } else { "muse-glimmer-1.5" }
+    $GlimmerCustom = if ($env:GLIMMER_CUSTOM_TAG) { $env:GLIMMER_CUSTOM_TAG } else { "glimmer-opencode" }
+    if ((Have "ollama") -and ((ollama --version) -join " ") -match "(\d+\.\d+\.\d+)") {
+        if ([version]$Matches[1] -lt [version]"0.40.25") {
+            Write-Warning "Ollama $($Matches[1]) is older than 0.40.25, the first release with Muse Glimmer 1.5 support. Update Ollama before debugging any Glimmer load failure."
+        }
+    }
+    Write-Host "Pulling optional model $GlimmerTag (about 19 GB, one-time)..."
+    ollama pull $GlimmerTag
+    CheckNative "ollama pull $GlimmerTag"
+    if ($BuiltName -eq $GlimmerCustom -and $BuiltFrom -eq $GlimmerTag) {
+        Write-Host "Variant $GlimmerCustom was already built from $GlimmerTag above; skipping the duplicate build."
+    } else {
+        BuildVariant $GlimmerCustom $GlimmerTag "models/Modelfile.glimmer-opencode" $GlimmerNumCtx
+    }
+}
+
 # --- OpenCode config ------------------------------------------------------
 # Merge only the kit's two provider blocks into an existing config. The
 # installed context limits and picker labels are written from NUM_CTX /
@@ -179,7 +201,7 @@ function InstallConfig($Dest) {
     $cfg = Get-Content "$KitRoot\config\opencode.json" -Raw | ConvertFrom-Json
     foreach ($pname in $cfg.provider.PSObject.Properties.Name) {
         foreach ($key in $cfg.provider.$pname.models.PSObject.Properties.Name) {
-            $ctx = if ($key -like "qwen4*") { [int]$Qwen4NumCtx } elseif ($key -like "qwen*") { [int]$QwenNumCtx } else { [int]$NumCtx }
+            $ctx = if ($key -like "glimmer*") { [int]$GlimmerNumCtx } elseif ($key -like "qwen4*") { [int]$Qwen4NumCtx } elseif ($key -like "qwen*") { [int]$QwenNumCtx } else { [int]$NumCtx }
             $cfg.provider.$pname.models.$key.limit.context = $ctx
             $cfg.provider.$pname.models.$key.name = $cfg.provider.$pname.models.$key.name -replace "128K", (CtxLabel $ctx)
         }
@@ -206,14 +228,14 @@ function InstallConfig($Dest) {
         $existing.provider | Add-Member -MemberType NoteProperty -Name $pname -Value $cfg.provider.$pname -Force
     }
     if ($env:KIT_SET_DEFAULT -eq "1") {
-        if ($BuiltName -in @("flint-opencode", "qwen-opencode", "qwen4-opencode")) {
+        if ($BuiltName -in @("flint-opencode", "qwen-opencode", "qwen4-opencode", "glimmer-opencode")) {
             $existing | Add-Member -MemberType NoteProperty -Name model -Value "ollama/${BuiltName}:latest" -Force
         } else {
             Write-Warning "KIT_SET_DEFAULT=1 but no standard pinned variant was built; no model field was written."
         }
     }
     ($existing | ConvertTo-Json -Depth 20) | Set-Content $Dest
-    Write-Host "Kit provider blocks merged into $Dest (Flint context $NumCtx, Qwen context $QwenNumCtx, Qwen4 context $Qwen4NumCtx)"
+    Write-Host "Kit provider blocks merged into $Dest (Flint context $NumCtx, Qwen context $QwenNumCtx, Qwen4 context $Qwen4NumCtx, Glimmer context $GlimmerNumCtx)"
 }
 # ServerOnly skips this too: the config belongs to the OpenCode side,
 # which in that topology is the WSL home directory, not Windows.

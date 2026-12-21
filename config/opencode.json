@@ -26,6 +26,14 @@
           },
           "name": "Qwen4 35B A3B, context-pinned 128K",
           "tool_call": true
+        },
+        "glimmer-opencode:latest": {
+          "limit": {
+            "context": 131072,
+            "output": 32768
+          },
+          "name": "Muse Glimmer 1.5 30B, context-pinned 128K",
+          "tool_call": true
         }
       },
       "name": "Ollama (local)",
@@ -36,7 +44,8 @@
       "whitelist": [
         "flint-opencode:latest",
         "qwen-opencode:latest",
-        "qwen4-opencode:latest"
+        "qwen4-opencode:latest",
+        "glimmer-opencode:latest"
       ]
     },
     "headroom": {
@@ -64,6 +73,14 @@
           },
           "name": "Qwen4 35B A3B, context-pinned 128K, via Headroom",
           "tool_call": true
+        },
+        "glimmer-opencode:latest": {
+          "limit": {
+            "context": 131072,
+            "output": 32768
+          },
+          "name": "Muse Glimmer 1.5 30B, context-pinned 128K, via Headroom",
+          "tool_call": true
         }
       },
       "name": "Headroom proxy (local)",
@@ -74,7 +91,8 @@
       "whitelist": [
         "flint-opencode:latest",
         "qwen-opencode:latest",
-        "qwen4-opencode:latest"
+        "qwen4-opencode:latest",
+        "glimmer-opencode:latest"
       ]
     }
   }

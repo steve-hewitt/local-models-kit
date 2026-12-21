@@ -17,7 +17,8 @@ vocabulary of the state file, the log, and doctor's report:
   W2 Server env vars in the User environment
   W3 Ollama tray restarted, server answers /api/version
   W4 Base model tags pulled (the chosen models; flint and
-     qwen3:30b-a3b by default, qwen4 only when opted in)
+     qwen3:30b-a3b by default, qwen4 and muse-glimmer-1.5 only
+     when opted in)
   W5 Context-pinned variants built (num_ctx per family)
   W6 Windows-side verify: hello round trip, residency recorded
   B1 .wslconfig managed block: networkingMode=mirrored under [wsl2]
@@ -78,6 +79,7 @@ KIT_VERSION = "1.0.0"  # first public release
 MANAGER_VERSION = "1.0.0"  # public release; validated on the target hardware, 2026-11-25
 
 MIN_OLLAMA = (0, 40, 8)
+MIN_OLLAMA_GLIMMER = (0, 40, 25)  # first Ollama with Glimmer support
 MIN_WINDOWS_BUILD = 22621  # Windows 11 22H2: mirrored networking floor
 OLLAMA_API = "http://localhost:11434"
 
@@ -87,6 +89,8 @@ QWEN_BASE_TAG = "qwen3:30b-a3b"
 QWEN_VARIANT = "qwen-opencode"
 QWEN4_BASE_TAG = "qwen4"
 QWEN4_VARIANT = "qwen4-opencode"
+GLIMMER_BASE_TAG = "muse-glimmer-1.5"
+GLIMMER_VARIANT = "glimmer-opencode"
 
 KIT_PROVIDER_KEYS = ("ollama", "headroom")
 
@@ -94,12 +98,14 @@ DEFAULT_NUM_CTX = 131072
 MAX_NUM_CTX = 262144  # Flint's documented ceiling
 QWEN_NUM_CTX = 131072  # Qwen3-30B-A3B's YaRN ceiling; never raised
 QWEN4_NUM_CTX = 131072  # the kit's chosen Qwen4 pin; never raised
+GLIMMER_NUM_CTX = 131072  # the kit's chosen Glimmer pin; never raised
 
 # Download sizes the preflight budgets for, in bytes (setup script
-# figures: flint about 23 GB, qwen about 19 GB, qwen4 about 37 GB),
-# plus fixed spare.
+# figures: flint about 23 GB, qwen about 19 GB, qwen4 about 37 GB,
+# glimmer about 19 GB), plus fixed spare.
 MODEL_BYTES = {FLINT_BASE_TAG: 23_000_000_000, QWEN_BASE_TAG: 19_000_000_000,
-               QWEN4_BASE_TAG: 37_000_000_000}
+               QWEN4_BASE_TAG: 37_000_000_000,
+               GLIMMER_BASE_TAG: 19_000_000_000}
 SPARE_BYTES = 10_000_000_000
 
 # ----------------------------------------------------------------------
@@ -196,14 +202,15 @@ def _clean_opencode_version(text: str):
 
 # Template placeholders: replaced at authoring time with the exact
 # contents of models/Modelfile.flint-opencode, models/Modelfile
-# .qwen-opencode, models/Modelfile.qwen4-opencode and
-# config/opencode.json from the repo, so a compiled manager carries
+# .qwen-opencode, models/Modelfile.qwen4-opencode, models/Modelfile
+# .glimmer-opencode and config/opencode.json from the repo, so a compiled manager carries
 # the kit's templates with it. When the manager runs from a repo
 # checkout it prefers the live files (see _load_template).
 FLINT_MODELF_TEMPLATE = "# Context-pinned Flint variant for OpenCode.\n# Build it with:\n#   ollama create flint-opencode -f models/Modelfile.flint-opencode\n# Verify with:\n#   ollama show flint-opencode --parameters\n# The setup scripts rewrite this file's FROM line to the tag they\n# pulled (MODEL_TAG) before building, so a non-default Flint tag pins\n# itself rather than the default build named below.\n#\n# Why bake this in instead of relying on client settings?\n# Ollama's runtime context defaults are much smaller than Flint's 262K\n# maximum, and client-side settings do not reliably override them.\n# A Modelfile is the one place the value always wins.\n#\n# 131072 (128K) is the kit default since 2026-11-09: 32K proved\n# unusable for real agent work and 128K is the floor. Flint's own ceiling is 262K; the setup scripts honor NUM_CTX\n# to rebuild this variant higher (they rewrite this line in the temp\n# copy they build from). The KV cache grows linearly with context;\n# see docs/HARDWARE.md before raising it on a 64 GB machine.\n#\n# num_predict is 32768 for Flint: Recursive's model card recommends an\n# output budget of at least 32768 tokens for hard problems, reasoning\n# included. At the old 8192 a hard turn could spend the whole budget\n# thinking and get cut off before answering. Qwen's variant stays 8192.\n\nFROM flint\n\nPARAMETER num_ctx 131072\nPARAMETER num_predict 32768\n"
 QWEN_MODELF_TEMPLATE = "# Context-pinned Qwen3-30B-A3B variant for OpenCode.\n# Build it with:\n#   ollama create qwen-opencode -f models/Modelfile.qwen-opencode\n# (The setup scripts build this automatically when WITH_QWEN=1, and\n# rewrite the FROM line below to the tag they pulled, so a non-default\n# Qwen tag pins itself rather than the default tag named below.)\n# Same reasoning as the Flint Modelfile: bake the context in so the\n# runtime default cannot silently shrink it. 131072 is both the kit\n# default and this model's documented ceiling: Qwen3-30B-A3B is a\n# 32,768-native model that reaches 131,072 with YaRN (Qwen model card\n# and technical report). Do not raise Qwen past it; the setup scripts\n# keep Qwen on QWEN_NUM_CTX (default 131072) even when NUM_CTX raises\n# the Flint pin higher.\n\nFROM qwen3:30b-a3b\n\nPARAMETER num_ctx 131072\nPARAMETER num_predict 8192\n"
 QWEN4_MODELF_TEMPLATE = "# Context-pinned Qwen4-35B-A3B variant for OpenCode.\n# Build it with:\n#   ollama create qwen4-opencode -f models/Modelfile.qwen4-opencode\n# (The setup scripts build this automatically when WITH_QWEN4=1, and\n# rewrite the FROM line below to the tag they pulled, so a non-default\n# Qwen4 tag pins itself rather than the default tag named below.)\n# Same reasoning as the Flint Modelfile: bake the context in so the\n# runtime default cannot silently shrink it. Qwen4-35B-A3B's native\n# context is 1,048,576, but 131072 is the kit's chosen pin for Biff:\n# the default tag is about 37 GB against a 48 GB GPU allocation on\n# the 64 GB ProArt, leaving headroom for the KV cache. The setup\n# scripts keep Qwen4 on QWEN4_NUM_CTX (fixed at 131072) even when\n# NUM_CTX raises the Flint pin higher.\n#\n# num_predict is 32768 for Qwen4: in thinking mode the model spends\n# generation budget on reasoning before answering, and Qwen's card\n# recommends thinking sampling of temperature 1.0, top_p 0.95, and\n# top_k 20. Ollama's build already defaults to those values, so no\n# sampling parameters are pinned here. Thinking effort is a\n# per-request control (default high; levels xhigh, high, low, off),\n# not a Modelfile parameter.\n\nFROM qwen4\n\nPARAMETER num_ctx 131072\nPARAMETER num_predict 32768\n"
-CONFIG_TEMPLATE_JSON = '{\n  "$schema": "https://opencode.ai/config.json",\n  "provider": {\n    "ollama": {\n      "models": {\n        "flint-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 32768\n          },\n          "name": "Flint 40B, context-pinned 128K",\n          "tool_call": true\n        },\n        "qwen-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 8192\n          },\n          "name": "Qwen3 30B A3B, context-pinned 128K",\n          "tool_call": true\n        },\n        "qwen4-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 32768\n          },\n          "name": "Qwen4 35B A3B, context-pinned 128K",\n          "tool_call": true\n        }\n      },\n      "name": "Ollama (local)",\n      "npm": "@ai-sdk/openai-compatible",\n      "options": {\n        "baseURL": "http://localhost:11434/v1"\n      },\n      "whitelist": [\n        "flint-opencode:latest",\n        "qwen-opencode:latest",\n        "qwen4-opencode:latest"\n      ]\n    },\n    "headroom": {\n      "models": {\n        "flint-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 32768\n          },\n          "name": "Flint 40B, context-pinned 128K, via Headroom",\n          "tool_call": true\n        },\n        "qwen-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 8192\n          },\n          "name": "Qwen3 30B A3B, context-pinned 128K, via Headroom",\n          "tool_call": true\n        },\n        "qwen4-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 32768\n          },\n          "name": "Qwen4 35B A3B, context-pinned 128K, via Headroom",\n          "tool_call": true\n        }\n      },\n      "name": "Headroom proxy (local)",\n      "npm": "@ai-sdk/openai-compatible",\n      "options": {\n        "baseURL": "http://127.0.0.1:8787/v1"\n      },\n      "whitelist": [\n        "flint-opencode:latest",\n        "qwen-opencode:latest",\n        "qwen4-opencode:latest"\n      ]\n    }\n  }\n}\n'
+GLIMMER_MODELF_TEMPLATE = "# Context-pinned Muse Glimmer 1.5 variant for OpenCode.\n# Build it with:\n#   ollama create glimmer-opencode -f models/Modelfile.glimmer-opencode\n# (The setup scripts build this automatically when WITH_GLIMMER=1, and\n# rewrite the FROM line below to the tag they pulled, so a non-default\n# Glimmer tag pins itself rather than the default tag named below.)\n# Same reasoning as the Flint Modelfile: bake the context in so the\n# runtime default cannot silently shrink it. Glimmer's native context\n# is 1,048,576, but 131072 is the kit's chosen pin: the default tag\n# is about 19 GB against a 48 GB GPU allocation on the 64 GB ProArt,\n# leaving headroom for the KV cache. The setup scripts keep Glimmer\n# on GLIMMER_NUM_CTX (fixed at 131072) even when NUM_CTX raises the\n# Flint pin higher.\n#\n# num_predict is 32768 for Glimmer: it is a thinking model, and the\n# generation budget has to cover reasoning before the answer.\n# Glimmer support arrived in Ollama 0.40.25; older Ollama cannot\n# load it.\n\nFROM muse-glimmer-1.5\n\nPARAMETER num_ctx 131072\nPARAMETER num_predict 32768\n"
+CONFIG_TEMPLATE_JSON = '{\n  "$schema": "https://opencode.ai/config.json",\n  "provider": {\n    "ollama": {\n      "models": {\n        "flint-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 32768\n          },\n          "name": "Flint 40B, context-pinned 128K",\n          "tool_call": true\n        },\n        "qwen-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 8192\n          },\n          "name": "Qwen3 30B A3B, context-pinned 128K",\n          "tool_call": true\n        },\n        "qwen4-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 32768\n          },\n          "name": "Qwen4 35B A3B, context-pinned 128K",\n          "tool_call": true\n        },\n        "glimmer-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 32768\n          },\n          "name": "Muse Glimmer 1.5 30B, context-pinned 128K",\n          "tool_call": true\n        }\n      },\n      "name": "Ollama (local)",\n      "npm": "@ai-sdk/openai-compatible",\n      "options": {\n        "baseURL": "http://localhost:11434/v1"\n      },\n      "whitelist": [\n        "flint-opencode:latest",\n        "qwen-opencode:latest",\n        "qwen4-opencode:latest",\n        "glimmer-opencode:latest"\n      ]\n    },\n    "headroom": {\n      "models": {\n        "flint-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 32768\n          },\n          "name": "Flint 40B, context-pinned 128K, via Headroom",\n          "tool_call": true\n        },\n        "qwen-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 8192\n          },\n          "name": "Qwen3 30B A3B, context-pinned 128K, via Headroom",\n          "tool_call": true\n        },\n        "qwen4-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 32768\n          },\n          "name": "Qwen4 35B A3B, context-pinned 128K, via Headroom",\n          "tool_call": true\n        },\n        "glimmer-opencode:latest": {\n          "limit": {\n            "context": 131072,\n            "output": 32768\n          },\n          "name": "Muse Glimmer 1.5 30B, context-pinned 128K, via Headroom",\n          "tool_call": true\n        }\n      },\n      "name": "Headroom proxy (local)",\n      "npm": "@ai-sdk/openai-compatible",\n      "options": {\n        "baseURL": "http://127.0.0.1:8787/v1"\n      },\n      "whitelist": [\n        "flint-opencode:latest",\n        "qwen-opencode:latest",\n        "qwen4-opencode:latest",\n        "glimmer-opencode:latest"\n      ]\n    }\n  }\n}\n'
 
 STEP_ORDER = ["W1", "W2", "W3", "W4", "W5", "W6", "B1", "B2",
               "L1", "L2", "L3", "L4", "C1", "C2", "C3", "C4"]
@@ -866,15 +873,18 @@ def render_modelfile(template_text: str, from_tag: str, num_ctx: int) -> bytes:
 
 
 def primary_model(with_flint: bool = True, with_qwen: bool = True,
-                  with_qwen4: bool = False) -> str:
+                  with_qwen4: bool = False,
+                  with_glimmer: bool = False) -> str:
     """The pinned model a launcher or --set-default uses: the first
-    chosen variant, in Flint, Qwen, Qwen4 order."""
+    chosen variant, in Flint, Qwen, Qwen4, Glimmer order."""
     if with_flint:
         variant = FLINT_VARIANT
     elif with_qwen:
         variant = QWEN_VARIANT
-    else:
+    elif with_qwen4:
         variant = QWEN4_VARIANT
+    else:
+        variant = GLIMMER_VARIANT
     return f"ollama/{variant}:latest"
 
 
@@ -882,12 +892,15 @@ def render_config(num_ctx: int, qwen_num_ctx: int = QWEN_NUM_CTX,
                   with_flint: bool = True, with_qwen: bool = True,
                   with_qwen4: bool = False,
                   qwen4_num_ctx: int = QWEN4_NUM_CTX,
+                  with_glimmer: bool = False,
+                  glimmer_num_ctx: int = GLIMMER_NUM_CTX,
                   set_default: bool = False) -> bytes:
     """The kit's OpenCode provider blocks, with each model's context
     limit and picker label written from the chosen pins, exactly as
     setup.ps1 and setup.sh render them. Qwen keys always get
-    qwen_num_ctx and Qwen4 keys always get qwen4_num_ctx, so raising
-    Flint never drags either Qwen past its pin,
+    qwen_num_ctx, Qwen4 keys always get qwen4_num_ctx, and Glimmer
+    keys always get glimmer_num_ctx, so raising Flint never drags
+    another model past its pin,
     and each provider's whitelist exactly matches its declared models.
 
     Models the install leaves out are removed from every provider,
@@ -911,13 +924,17 @@ def render_config(num_ctx: int, qwen_num_ctx: int = QWEN_NUM_CTX,
         chosen_keys.append(f"{QWEN_VARIANT}:latest")
     if with_qwen4:
         chosen_keys.append(f"{QWEN4_VARIANT}:latest")
+    if with_glimmer:
+        chosen_keys.append(f"{GLIMMER_VARIANT}:latest")
     for provider in cfg.get("provider", {}).values():
         models = provider.get("models", {})
         for key in list(models):
             if key not in chosen_keys:
                 del models[key]
         for key, model in models.items():
-            if key.startswith("qwen4"):
+            if key.startswith("glimmer"):
+                ctx = glimmer_num_ctx
+            elif key.startswith("qwen4"):
                 ctx = qwen4_num_ctx
             elif key.startswith("qwen"):
                 ctx = qwen_num_ctx
@@ -931,7 +948,8 @@ def render_config(num_ctx: int, qwen_num_ctx: int = QWEN_NUM_CTX,
         ordered = {}
         if "$schema" in cfg:
             ordered["$schema"] = cfg.pop("$schema")
-        ordered["model"] = primary_model(with_flint, with_qwen, with_qwen4)
+        ordered["model"] = primary_model(with_flint, with_qwen, with_qwen4,
+                                         with_glimmer)
         ordered.update(cfg)
         cfg = ordered
     return (json.dumps(cfg, indent=2) + "\n").encode("utf-8")
@@ -1083,7 +1101,7 @@ class Manager:
     # ---------- choices ----------
 
     def resolve_choices(self, with_flint=None, with_qwen=None,
-                        with_qwen4=None, num_ctx=None,
+                        with_qwen4=None, with_glimmer=None, num_ctx=None,
                         distro=None, with_comfyui=None,
                         comfy_root=None, set_default=None) -> dict:
         """CLI flags beat the recorded choices, which beat env and
@@ -1117,6 +1135,11 @@ class Manager:
         chosen_qwen4 = pick(with_qwen4, "with_qwen4", "WITH_QWEN4", False)
         if isinstance(chosen_qwen4, str):
             chosen_qwen4 = chosen_qwen4 == "1"
+        # Glimmer is opt-in too: default False.
+        chosen_glimmer = pick(with_glimmer, "with_glimmer",
+                              "WITH_GLIMMER", False)
+        if isinstance(chosen_glimmer, str):
+            chosen_glimmer = chosen_glimmer == "1"
         chosen_ctx = pick(num_ctx, "num_ctx", "NUM_CTX", DEFAULT_NUM_CTX)
         chosen_ctx = int(chosen_ctx)
         if not (1024 <= chosen_ctx <= MAX_NUM_CTX):
@@ -1135,21 +1158,25 @@ class Manager:
             "with_flint": bool(chosen_flint),
             "with_qwen": bool(chosen_qwen),
             "with_qwen4": bool(chosen_qwen4),
+            "with_glimmer": bool(chosen_glimmer),
             "num_ctx": chosen_ctx,
             "qwen_num_ctx": QWEN_NUM_CTX,
             "qwen4_num_ctx": QWEN4_NUM_CTX,
+            "glimmer_num_ctx": GLIMMER_NUM_CTX,
             "distro": chosen_distro,
             "with_comfyui": bool(chosen_comfy),
             "comfy_root": str(chosen_comfy_root) if chosen_comfy_root else None,
             "set_default": bool(chosen_default),
         }
         if not choices["with_flint"] and not choices["with_qwen"] \
-                and not choices["with_qwen4"]:
+                and not choices["with_qwen4"] \
+                and not choices["with_glimmer"]:
             raise StepError(
                 "no models chosen: --no-flint and --no-qwen together "
-                "leave the kit with no model to serve (Qwen4 is "
-                "opt-in and was not chosen); drop one of "
-                "the two flags, or add --with-qwen4")
+                "leave the kit with no model to serve (Qwen4 and "
+                "Glimmer are opt-in and neither was chosen); drop one "
+                "of the two flags, or add --with-qwen4 or "
+                "--with-glimmer")
         state["choices"] = choices
         return choices
 
@@ -1170,11 +1197,16 @@ class Manager:
             pulls.append(QWEN4_BASE_TAG)
             builds.append((QWEN4_VARIANT, QWEN4_BASE_TAG, QWEN4_NUM_CTX,
                            "qwen4"))
+        if choices.get("with_glimmer", False):
+            pulls.append(GLIMMER_BASE_TAG)
+            builds.append((GLIMMER_VARIANT, GLIMMER_BASE_TAG,
+                           GLIMMER_NUM_CTX, "glimmer"))
         return pulls, builds
 
     def _primary_variant(self, choices: dict):
         """(variant, its pinned num_ctx) for the first chosen model:
-        Flint when chosen, else Qwen, else Qwen4. W6 and L4 verify against it,
+        Flint when chosen, else Qwen, else Qwen4, else Glimmer. W6 and L4
+        verify against it,
         and --set-default uses it as the opt-in default."""
         _pulls, builds = self.desired_models(choices)
         if not builds:
@@ -1201,7 +1233,7 @@ class Manager:
         pulls, _builds = self.desired_models(choices)
         # Budget only the models still to pull. A model already on
         # disk needs no new room, so counting it again would block an
-        # add-one-model install (the Qwen4 opt-in on a machine that
+        # add-one-model install (an opt-in model on a machine that
         # already has Flint and Qwen) on space it will never use.
         # When no probe can list the installed models, budget every
         # chosen model: that is the fresh-install case, where the
@@ -1220,7 +1252,8 @@ class Manager:
                 f"for the models still to pull ({still}) plus 10 GB spare",
                 "free space on the drive holding your user profile "
                 "(the models live in .ollama there), or leave a model "
-                "out with --no-flint, --no-qwen, or --no-qwen4"))
+                "out with --no-flint, --no-qwen, --no-qwen4, or "
+                "--no-glimmer"))
 
         distros = p.wsl_distros()
         if distros is None:
@@ -1371,13 +1404,26 @@ class Manager:
 
     # ---------- W1: Ollama installed ----------
 
+    def _ollama_floor(self):
+        """The Ollama version floor for the recorded choices. The
+        base floor always applies; choosing Glimmer raises it to the
+        first release that can load Glimmer. Installs that did not
+        opt in to Glimmer are never held to the higher floor."""
+        choices = self.load_state().get("choices", {})
+        if choices.get("with_glimmer"):
+            return MIN_OLLAMA_GLIMMER
+        return MIN_OLLAMA
+
     def check_w1(self):
         version = self._ollama_version()
         if version is None:
             return "missing", "ollama is not on PATH"
-        if version < MIN_OLLAMA:
+        floor = self._ollama_floor()
+        if version < floor:
+            note = (" (the first release with Glimmer support)"
+                    if floor == MIN_OLLAMA_GLIMMER else "")
             return "drifted", (f"ollama {'.'.join(map(str, version))} is older "
-                               f"than {'.'.join(map(str, MIN_OLLAMA))}")
+                               f"than {'.'.join(map(str, floor))}{note}")
         return "ok", f"ollama {'.'.join(map(str, version))}"
 
     def apply_w1(self):
@@ -1393,6 +1439,16 @@ class Manager:
                 + result.err.decode("utf-8", errors="replace").strip()
                 + " (or install it from https://ollama.com/download and re-run)")
         version = self._ollama_version()
+        floor = self._ollama_floor()
+        if version is not None and version < floor:
+            raise StepError(
+                f"winget ran, but ollama is still "
+                f"{'.'.join(map(str, version))}, older than "
+                f"{'.'.join(map(str, floor))}"
+                + (" (the first release with Glimmer support)"
+                   if floor == MIN_OLLAMA_GLIMMER else "")
+                + "; update Ollama from https://ollama.com/download "
+                "and re-run install")
         if version is None:
             raise StepError(
                 "winget reports Ollama installed, but this process still "
@@ -1562,7 +1618,8 @@ class Manager:
                 continue
             embedded = {"flint": FLINT_MODELF_TEMPLATE,
                         "qwen": QWEN_MODELF_TEMPLATE,
-                        "qwen4": QWEN4_MODELF_TEMPLATE}
+                        "qwen4": QWEN4_MODELF_TEMPLATE,
+                        "glimmer": GLIMMER_MODELF_TEMPLATE}
             template = load_template_text(
                 f"models/Modelfile.{family}-opencode",
                 embedded[family])
@@ -2051,6 +2108,9 @@ class Manager:
             with_qwen=choices.get("with_qwen", True),
             with_qwen4=choices.get("with_qwen4", False),
             qwen4_num_ctx=choices.get("qwen4_num_ctx", QWEN4_NUM_CTX),
+            with_glimmer=choices.get("with_glimmer", False),
+            glimmer_num_ctx=choices.get("glimmer_num_ctx",
+                                        GLIMMER_NUM_CTX),
             set_default=set_default)
 
     def _desired_config(self) -> bytes:
@@ -2064,7 +2124,8 @@ class Manager:
         left alone."""
         legacy_model = primary_model(choices.get("with_flint", True),
                                      choices.get("with_qwen", True),
-                                     choices.get("with_qwen4", False))
+                                     choices.get("with_qwen4", False),
+                                     choices.get("with_glimmer", False))
         if cfg.get("model") != legacy_model:
             return False
         if record.get("default_set_by_kit") and record.get("kit_model"):
@@ -2104,7 +2165,8 @@ class Manager:
             wanted = record.get("kit_model") or primary_model(
                 choices.get("with_flint", True),
                 choices.get("with_qwen", True),
-                choices.get("with_qwen4", False))
+                choices.get("with_qwen4", False),
+                choices.get("with_glimmer", False))
             if cfg.get("model") != wanted:
                 return "drifted", (f"the kit set the default to {wanted!r}, "
                                    f"but the config has {cfg.get('model')!r}")
@@ -2133,7 +2195,8 @@ class Manager:
         set_default = bool(choices.get("set_default", False))
         wanted = primary_model(choices.get("with_flint", True),
                                choices.get("with_qwen", True),
-                               choices.get("with_qwen4", False))
+                               choices.get("with_qwen4", False),
+                               choices.get("with_glimmer", False))
 
         current_present = "model" in merged
         current_model = merged.get("model")
@@ -2198,6 +2261,9 @@ class Manager:
         if choices.get("with_qwen4", False):
             pins.append(
                 f"Qwen4 context {choices.get('qwen4_num_ctx', QWEN4_NUM_CTX)}")
+        if choices.get("with_glimmer", False):
+            pins.append(
+                f"Glimmer context {choices.get('glimmer_num_ctx', GLIMMER_NUM_CTX)}")
         return (f"config installed ({', '.join(pins)}; {action}"
                 + (f"; previous config backed up to {record.get('backup_path')}"
                    if record.get("backup_path") else "") + ")")
@@ -2591,12 +2657,16 @@ class Manager:
         distro = self._distro_name()
 
         version = self._ollama_version()
+        floor = self._ollama_floor()
         if version is None:
             add("W1 ollama", "FAIL", "ollama is not on PATH", "W1")
-        elif version < MIN_OLLAMA:
+        elif version < floor:
+            note = (" (the first release with Glimmer support; this "
+                    "install opted in to Glimmer)"
+                    if floor == MIN_OLLAMA_GLIMMER else "")
             add("W1 ollama", "FAIL",
                 f"ollama {'.'.join(map(str, version))} is older than "
-                f"{'.'.join(map(str, MIN_OLLAMA))}", "W1")
+                f"{'.'.join(map(str, floor))}{note}", "W1")
         else:
             add("W1 ollama", "PASS", f"ollama {'.'.join(map(str, version))}")
 
@@ -2622,6 +2692,7 @@ class Manager:
             {"with_flint": bool(choices.get("with_flint", True)),
              "with_qwen": bool(choices.get("with_qwen")),
              "with_qwen4": bool(choices.get("with_qwen4")),
+             "with_glimmer": bool(choices.get("with_glimmer")),
              "num_ctx": num_ctx})
         tags = self._server_tags()
         if tags is None:
@@ -2776,12 +2847,13 @@ class Manager:
     # ---------- verbs ----------
 
     def verb_install(self, with_flint=None, with_qwen=None,
-                     with_qwen4=None, num_ctx=None,
+                     with_qwen4=None, with_glimmer=None, num_ctx=None,
                      distro=None, with_comfyui=None, comfy_root=None,
                      set_default=False) -> int:
         choices = self.resolve_choices(with_flint=with_flint,
                                        with_qwen=with_qwen,
                                        with_qwen4=with_qwen4,
+                                       with_glimmer=with_glimmer,
                                        num_ctx=num_ctx, distro=distro,
                                        with_comfyui=with_comfyui,
                                        comfy_root=comfy_root,
@@ -2802,6 +2874,8 @@ class Manager:
             pins.append(f"Qwen context {choices['qwen_num_ctx']}")
         if choices["with_qwen4"]:
             pins.append(f"Qwen4 context {choices['qwen4_num_ctx']}")
+        if choices["with_glimmer"]:
+            pins.append(f"Glimmer context {choices['glimmer_num_ctx']}")
         self.log(f"Installing Local Models Kit (kit {KIT_VERSION}): "
                  f"models {', '.join(pulls)}, " + ", ".join(pins)
                  + (f", ComfyUI {COMFY_VERSION} at {self._comfy_root()}"
@@ -3097,6 +3171,7 @@ class Manager:
             {"with_flint": bool(choices.get("with_flint", True)),
              "with_qwen": bool(choices.get("with_qwen")),
              "with_qwen4": bool(choices.get("with_qwen4")),
+             "with_glimmer": bool(choices.get("with_glimmer")),
              "num_ctx": int(choices.get("num_ctx", DEFAULT_NUM_CTX))})
         if remove_models:
             for variant, _f, _c, _fam in builds:
@@ -3155,11 +3230,14 @@ def print_plan(out=print) -> None:
     out("Choices: the default install is the full stack (Flint, "
         "Qwen, and ComfyUI); --no-flint, --no-qwen, and "
         "--no-comfyui leave a component out (at least one model "
-        "must stay). Qwen4 is opt-in: --with-qwen4 adds it, "
-        "--no-qwen4 leaves it out when recorded state has it in. "
+        "must stay). Qwen4 and Glimmer are opt-in: --with-qwen4 and "
+        "--with-glimmer add them, --no-qwen4 and --no-glimmer leave "
+        "them out when recorded state has them in. Glimmer needs "
+        "Ollama 0.40.25 or newer; choosing it raises the W1 floor. "
         "--num-ctx sets the Flint pin "
-        "(default 131072, max 262144); the Qwen and Qwen4 pins are "
-        "always 131072. --comfy-root sets where the portable lives. No "
+        "(default 131072, max 262144); the Qwen, Qwen4, and Glimmer "
+        "pins are always 131072. --comfy-root sets where the "
+        "portable lives. No "
         "top-level model is written unless --set-default is passed.")
     out("Preflight first: Windows build, disk space, WSL and distro, "
         "network, the Ollama endpoint. All blockers print at once.")
@@ -3207,6 +3285,14 @@ def main(argv=None) -> int:
                                 "back in when recorded state has it out)")
     p_install.add_argument("--no-qwen4", action="store_true",
                            help="leave the Qwen4 model out of this install")
+    p_install.add_argument("--with-glimmer", action="store_true",
+                           help="include the Muse Glimmer 1.5 model "
+                                "(opt-in; not in the default install; "
+                                "needs Ollama 0.40.25 or newer; also "
+                                "the way back in when recorded state "
+                                "has it out)")
+    p_install.add_argument("--no-glimmer", action="store_true",
+                           help="leave the Glimmer model out of this install")
     p_install.add_argument("--num-ctx", type=int, default=None)
     p_install.add_argument("--distro", default=None)
     p_install.add_argument("--with-comfyui", action="store_true",
@@ -3221,8 +3307,9 @@ def main(argv=None) -> int:
     p_install.add_argument("--set-default", action="store_true",
                            help="make the primary pinned model the "
                                 "top-level OpenCode default (Flint, "
-                                "or Qwen with --no-flint, or Qwen4 "
-                                "when it is the only model chosen); "
+                                "or Qwen with --no-flint, or Qwen4 or "
+                                "Glimmer when it is the only model "
+                                "chosen); "
                                 "without this flag an existing model "
                                 "field is left alone")
     p_install.add_argument("--root", default=None)
@@ -3278,11 +3365,14 @@ def main(argv=None) -> int:
                 False if args.no_qwen else None)
             with_qwen4 = True if args.with_qwen4 else (
                 False if args.no_qwen4 else None)
+            with_glimmer = True if args.with_glimmer else (
+                False if args.no_glimmer else None)
             with_comfyui = True if args.with_comfyui else (
                 False if args.no_comfyui else None)
             return manager.verb_install(with_flint=with_flint,
                                         with_qwen=with_qwen,
                                         with_qwen4=with_qwen4,
+                                        with_glimmer=with_glimmer,
                                         num_ctx=args.num_ctx,
                                         distro=args.distro,
                                         with_comfyui=with_comfyui,

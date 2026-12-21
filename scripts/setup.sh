@@ -23,6 +23,7 @@ MODEL_TAG="${MODEL_TAG:-flint}"
 NUM_CTX="${NUM_CTX:-131072}"
 QWEN_NUM_CTX="${QWEN_NUM_CTX:-131072}"
 QWEN4_NUM_CTX="${QWEN4_NUM_CTX:-131072}"
+GLIMMER_NUM_CTX="${GLIMMER_NUM_CTX:-131072}"
 MIN_OLLAMA="0.40.8"
 
 CLIENT_ONLY="${KIT_CLIENT_ONLY:-0}"
@@ -146,6 +147,7 @@ ollama pull "$MODEL_TAG"
 # that default even when MODEL_TAG names another tag in the family.
 case "$MODEL_TAG" in
   qwen4*) MODELF="models/Modelfile.qwen4-opencode"; DEFAULT_CUSTOM="qwen4-opencode" ;;
+  muse-glimmer*|glimmer*) MODELF="models/Modelfile.glimmer-opencode"; DEFAULT_CUSTOM="glimmer-opencode" ;;
   flint*) MODELF="models/Modelfile.flint-opencode"; DEFAULT_CUSTOM="flint-opencode" ;;
   qwen*)  MODELF="models/Modelfile.qwen-opencode";  DEFAULT_CUSTOM="qwen-opencode" ;;
   *)      MODELF="" ;;
@@ -156,6 +158,7 @@ if [ -n "$MODELF" ]; then
   CUSTOM_TAG="${CUSTOM_MODEL_TAG:-$DEFAULT_CUSTOM}"
   case "$MODEL_TAG" in
     qwen4*) BUILD_CTX="$QWEN4_NUM_CTX" ;;
+    muse-glimmer*|glimmer*) BUILD_CTX="$GLIMMER_NUM_CTX" ;;
     qwen*)  BUILD_CTX="$QWEN_NUM_CTX" ;;
     *)      BUILD_CTX="$NUM_CTX" ;;
   esac
@@ -210,6 +213,28 @@ if [ "${WITH_QWEN4:-0}" = "1" ]; then
     rm -f "$TMP_MODELF"
   fi
 fi
+
+# --- Optional Glimmer model (opt-in, not part of the default install) -------
+if [ "${WITH_GLIMMER:-0}" = "1" ]; then
+  GLIMMER_TAG="${GLIMMER_TAG:-muse-glimmer-1.5}"
+  GLIMMER_CUSTOM_TAG="${GLIMMER_CUSTOM_TAG:-glimmer-opencode}"
+  if [ -n "${OLLAMA_VER:-}" ] && version_lt "$OLLAMA_VER" "0.40.25"; then
+    echo "WARNING: Ollama $OLLAMA_VER is older than 0.40.25, the first"
+    echo "release with Muse Glimmer 1.5 support. Update Ollama before"
+    echo "debugging any Glimmer load failure."
+  fi
+  echo "Pulling optional model $GLIMMER_TAG (about 19 GB, one-time)..."
+  ollama pull "$GLIMMER_TAG"
+  if [ "$BUILT_NAME" = "$GLIMMER_CUSTOM_TAG" ] && [ "$BUILT_FROM" = "$GLIMMER_TAG" ]; then
+    echo "Variant $GLIMMER_CUSTOM_TAG was already built from $GLIMMER_TAG above; skipping the duplicate build."
+  else
+    TMP_MODELF="$(mktemp)"
+    sed -e "s|^FROM .*|FROM $GLIMMER_TAG|" -e "s|^PARAMETER num_ctx .*|PARAMETER num_ctx $GLIMMER_NUM_CTX|" "$KIT_ROOT/models/Modelfile.glimmer-opencode" > "$TMP_MODELF"
+    echo "Building context-pinned variant $GLIMMER_CUSTOM_TAG from $GLIMMER_TAG (context $GLIMMER_NUM_CTX)..."
+    ollama create "$GLIMMER_CUSTOM_TAG" -f "$TMP_MODELF"
+    rm -f "$TMP_MODELF"
+  fi
+fi
 fi
 
 # --- OpenCode config ------------------------------------------------------
@@ -224,10 +249,10 @@ install_config() {
   if command -v python3 >/dev/null 2>&1; then
     KIT_SET_DEFAULT="${KIT_SET_DEFAULT:-0}" \
     PRIMARY_VARIANT="${BUILT_NAME:-}" \
-    python3 - "$KIT_ROOT/config/opencode.json" "$CONFIG_PATH" "$NUM_CTX" "$QWEN_NUM_CTX" "$QWEN4_NUM_CTX" <<'PYEOF'
+    python3 - "$KIT_ROOT/config/opencode.json" "$CONFIG_PATH" "$NUM_CTX" "$QWEN_NUM_CTX" "$QWEN4_NUM_CTX" "$GLIMMER_NUM_CTX" <<'PYEOF'
 import json, os, sys
 src, dst = sys.argv[1], sys.argv[2]
-flint_ctx, qwen_ctx, qwen4_ctx = int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
+flint_ctx, qwen_ctx, qwen4_ctx, glimmer_ctx = int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5]), int(sys.argv[6])
 set_default = os.environ.get("KIT_SET_DEFAULT") == "1"
 primary = os.environ.get("PRIMARY_VARIANT", "").strip()
 def label(n):
@@ -244,7 +269,7 @@ def load(path):
 cfg = load(src)
 for provider in cfg["provider"].values():
     for key, model in provider["models"].items():
-        ctx = qwen4_ctx if key.startswith("qwen4") else (qwen_ctx if key.startswith("qwen") else flint_ctx)
+        ctx = glimmer_ctx if key.startswith("glimmer") else (qwen4_ctx if key.startswith("qwen4") else (qwen_ctx if key.startswith("qwen") else flint_ctx))
         model["limit"]["context"] = ctx
         model["name"] = model["name"].replace("128K", label(ctx))
 if os.path.exists(dst):
@@ -257,7 +282,7 @@ if not isinstance(providers, dict):
 for key in ("ollama", "headroom"):
     providers[key] = cfg["provider"][key]
 if set_default:
-    if primary in ("flint-opencode", "qwen-opencode", "qwen4-opencode"):
+    if primary in ("flint-opencode", "qwen-opencode", "qwen4-opencode", "glimmer-opencode"):
         existing["model"] = f"ollama/{primary}:latest"
     else:
         print("KIT_SET_DEFAULT=1 but no standard pinned variant was built; "
@@ -265,7 +290,7 @@ if set_default:
 with open(dst, "w") as f:
     json.dump(existing, f, indent=2)
     f.write("\n")
-print(f"Kit provider blocks merged into {dst} (Flint context {flint_ctx}, Qwen context {qwen_ctx}, Qwen4 context {qwen4_ctx})")
+print(f"Kit provider blocks merged into {dst} (Flint context {flint_ctx}, Qwen context {qwen_ctx}, Qwen4 context {qwen4_ctx}, Glimmer context {glimmer_ctx})")
 PYEOF
   elif [ -f "$CONFIG_PATH" ]; then
     echo "WARNING: python3 not found; cannot merge safely."

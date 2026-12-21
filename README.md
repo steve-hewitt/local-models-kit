@@ -42,6 +42,14 @@ default install. Add `--with-qwen4` to the install command (or
 pin, declared under both providers like the other models. Qwen4 needs
 Ollama 0.40.21 or newer.
 
+Muse Glimmer 1.5 is a fourth model, also opt-in. Add `--with-glimmer`
+to the install command (or `WITH_GLIMMER=1` on the manual script path)
+to pull the `muse-glimmer-1.5` tag (about 19 GB) and build its
+`glimmer-opencode` variant at the same 128K pin, declared under both
+providers like the other models. Glimmer needs Ollama 0.40.25 or
+newer; choosing it raises the installer's Ollama version floor to
+0.40.25, while installs that did not opt in keep the lower floor.
+
 The first run downloads both models (about 42 GB) plus the ComfyUI archive and
 model files (about 21 GB). Give it time; do not kill it at the first quiet
 minute.
@@ -76,7 +84,8 @@ installed, both pin 128K context, and both appear under the `ollama` and
 `headroom` providers. Pick either in `/models` inside OpenCode, or per run
 with `opencode run -m ollama/qwen-opencode:latest`. An install that opted
 in to Qwen4 adds `ollama/qwen4-opencode:latest` (and its Headroom twin) to
-the same picker.
+the same picker, and an install that opted in to Glimmer adds
+`ollama/glimmer-opencode:latest` the same way.
 
 To set a startup default yourself, add
 `"model": "ollama/flint-opencode:latest"` (or
@@ -121,5 +130,6 @@ Details: [docs/reference/VALIDATION.md](docs/reference/VALIDATION.md).
 ## License
 
 MIT for the kit code and docs. Flint is Apache 2.0 (Recursive); Qwen3 and
-Qwen4 are Apache 2.0 (Alibaba). Headroom is Apache 2.0. Ollama is MIT. OpenCode has its
+Qwen4 are Apache 2.0 (Alibaba); Muse Glimmer 1.5 is Apache 2.0 (Meta).
+Headroom is Apache 2.0. Ollama is MIT. OpenCode has its
 own license; this kit only ships configuration for it.

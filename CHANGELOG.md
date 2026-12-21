@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Added Muse Glimmer 1.5 as a fourth, opt-in model. It is not in the
+  default install: `install --with-glimmer` (or `WITH_GLIMMER=1` on the
+  manual script path) pulls the `muse-glimmer-1.5` tag (about 19 GB)
+  and builds `glimmer-opencode` at num_ctx 131072 and num_predict
+  32768, declared under both the `ollama` and `headroom` providers
+  with matching picker whitelists. Glimmer needs Ollama 0.40.25 or
+  newer; choosing it raises the installer's W1 version floor to
+  0.40.25, and installs that did not opt in keep the 0.40.8 floor. A
+  Glimmer-only install is valid, and `--set-default` can name it when
+  it is the only model chosen. The Glimmer pin stays at 131072 even
+  when NUM_CTX raises Flint. Live validation on the target hardware
+  is still pending.
+
 - Added Qwen4-35B-A3B as a third, opt-in model. It is not in the default
   install: `install --with-qwen4` (or `WITH_QWEN4=1` on the manual script
   path) pulls the `qwen4` tag (about 37 GB, needs Ollama 0.40.21 or

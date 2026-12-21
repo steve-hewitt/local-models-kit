@@ -39,7 +39,7 @@ class ManagerCase(unittest.TestCase):
         self._env = mock.patch.dict(os.environ)
         self._env.start()
         for key in ("LOCAL_MODELS_KIT_FAIL_STEP", "WITH_FLINT", "WITH_QWEN",
-                    "WITH_QWEN4",
+                    "WITH_QWEN4", "WITH_GLIMMER",
                     "NUM_CTX", "WITH_COMFYUI", "LOCAL_MODELS_KIT_ROOT",
                     "LOCAL_MODELS_KIT_SOURCE_ROOT"):
             os.environ.pop(key, None)
@@ -657,6 +657,9 @@ class TestDefaultChoices(ManagerCase):
         # Qwen4 is opt-in, unlike the full-stack models.
         self.assertFalse(choices["with_qwen4"])
         self.assertEqual(choices["qwen4_num_ctx"], 131072)
+        # Glimmer is opt-in too.
+        self.assertFalse(choices["with_glimmer"])
+        self.assertEqual(choices["glimmer_num_ctx"], 131072)
 
     def test_qwen4_opt_in_by_flag_and_env(self):
         self.assertTrue(
@@ -666,6 +669,16 @@ class TestDefaultChoices(ManagerCase):
                 self.new_manager().resolve_choices()["with_qwen4"])
         self.assertFalse(
             self.new_manager().resolve_choices(with_qwen4=False)["with_qwen4"])
+
+    def test_glimmer_opt_in_by_flag_and_env(self):
+        self.assertTrue(
+            self.mgr.resolve_choices(with_glimmer=True)["with_glimmer"])
+        with mock.patch.dict(os.environ, {"WITH_GLIMMER": "1"}):
+            self.assertTrue(
+                self.new_manager().resolve_choices()["with_glimmer"])
+        self.assertFalse(
+            self.new_manager().resolve_choices(
+                with_glimmer=False)["with_glimmer"])
 
     def test_set_default_is_recorded_as_an_opt_in(self):
         self.assertTrue(self.mgr.resolve_choices(set_default=True)["set_default"])
@@ -795,6 +808,28 @@ class TestRenderConfigChoices(ManagerCase):
             self.assertTrue(qwen4["tool_call"])
             self.assertIn("qwen4-opencode:latest", provider["whitelist"])
 
+    def test_glimmer_out_by_default_removes_glimmer_everywhere(self):
+        cfg = json.loads(mgr.render_config(131072))
+        self.assertNotIn("model", cfg)
+        for provider in cfg["provider"].values():
+            self.assertFalse(any(k.startswith("glimmer")
+                                 for k in provider["models"]))
+            self.assertFalse(any(k.startswith("glimmer")
+                                 for k in provider["whitelist"]))
+            self.assertEqual(provider["whitelist"],
+                             list(provider["models"].keys()))
+            self.assertIn("qwen-opencode:latest", provider["models"])
+
+    def test_glimmer_in_adds_it_to_both_providers_at_its_pin(self):
+        cfg = json.loads(mgr.render_config(262144, with_glimmer=True))
+        for provider in cfg["provider"].values():
+            glimmer = provider["models"]["glimmer-opencode:latest"]
+            self.assertEqual(glimmer["limit"]["context"], 131072)
+            self.assertEqual(glimmer["limit"]["output"], 32768)
+            self.assertTrue(glimmer["tool_call"])
+            self.assertIn("glimmer-opencode:latest",
+                          provider["whitelist"])
+
     def test_qwen_out_with_qwen4_in_keeps_only_qwen4(self):
         # The prefix trap: "qwen4-opencode" starts with "qwen", so
         # opting Qwen3 out must not drag Qwen4 out with it, and the
@@ -823,6 +858,16 @@ class TestRenderConfigChoices(ManagerCase):
             131072, with_flint=False, with_qwen=False, with_qwen4=True,
             set_default=True))
         self.assertEqual(qwen4["model"], "ollama/qwen4-opencode:latest")
+        glimmer = json.loads(mgr.render_config(
+            131072, with_flint=False, with_qwen=False, with_glimmer=True,
+            set_default=True))
+        self.assertEqual(glimmer["model"],
+                         "ollama/glimmer-opencode:latest")
+        # Primary order is unchanged when Glimmer joins a fuller
+        # install: Flint still wins.
+        full = json.loads(mgr.render_config(
+            131072, with_qwen4=True, with_glimmer=True, set_default=True))
+        self.assertEqual(full["model"], "ollama/flint-opencode:latest")
 
 
 class TestNoFlintInstall(ManagerCase):
@@ -899,6 +944,109 @@ class TestQwen4Install(ManagerCase):
                              ["qwen4-opencode:latest"])
 
 
+class TestGlimmerInstall(ManagerCase):
+    def setUp(self):
+        super().setUp()
+        # Glimmer needs Ollama 0.40.25 or newer.
+        self.platform.ollama_version = (0, 40, 25)
+
+    def test_install_with_glimmer_pulls_and_builds_it(self):
+        self.assertEqual(self.install(with_glimmer=True), 0)
+        self.assertEqual(self.platform.pulled,
+                         ["flint", "qwen3:30b-a3b", "muse-glimmer-1.5"])
+        self.assertEqual(self.platform.created,
+                         ["flint-opencode", "qwen-opencode",
+                          "glimmer-opencode"])
+        self.assertEqual(
+            self.platform.tags["glimmer-opencode:latest"]["num_ctx"],
+            131072)
+        self.assert_doctor_healthy()
+        cfg = json.loads(self.installed_config())
+        self.assertNotIn("model", cfg)
+        for provider in cfg["provider"].values():
+            glimmer = provider["models"]["glimmer-opencode:latest"]
+            self.assertEqual(glimmer["limit"],
+                             {"context": 131072, "output": 32768})
+            self.assertIn("glimmer-opencode:latest",
+                          provider["whitelist"])
+        state = json.loads((self.root / "state.json").read_bytes())
+        self.assertTrue(state["choices"]["with_glimmer"])
+
+    def test_glimmer_only_install_is_valid(self):
+        self.assertEqual(self.install(with_flint=False, with_qwen=False,
+                                      with_glimmer=True,
+                                      set_default=True), 0)
+        self.assertEqual(self.platform.pulled, ["muse-glimmer-1.5"])
+        self.assertEqual(self.platform.created, ["glimmer-opencode"])
+        self.assert_doctor_healthy()
+        cfg = json.loads(self.installed_config())
+        self.assertEqual(cfg["model"], "ollama/glimmer-opencode:latest")
+        for provider in cfg["provider"].values():
+            self.assertEqual(list(provider["models"].keys()),
+                             ["glimmer-opencode:latest"])
+            self.assertEqual(provider["whitelist"],
+                             ["glimmer-opencode:latest"])
+
+    def test_glimmer_with_qwen4_and_no_default_stack(self):
+        self.assertEqual(self.install(with_flint=False, with_qwen=False,
+                                      with_qwen4=True,
+                                      with_glimmer=True), 0)
+        self.assertEqual(self.platform.pulled,
+                         ["qwen4", "muse-glimmer-1.5"])
+        cfg = json.loads(self.installed_config())
+        self.assertNotIn("model", cfg)
+        for provider in cfg["provider"].values():
+            self.assertEqual(sorted(provider["models"].keys()),
+                             ["glimmer-opencode:latest",
+                              "qwen4-opencode:latest"])
+
+    def test_old_ollama_blocks_glimmer_install_at_w1(self):
+        # Ollama 0.40.24 cannot load Glimmer. W1 tries the winget
+        # upgrade path; when the version is still below the Glimmer
+        # floor afterwards, the install stops with the floor named
+        # instead of pulling a model that cannot load.
+        self.platform.ollama_installed = True
+        self.platform.server_running = True
+        self.platform.ollama_version = (0, 40, 24)
+        with self.assertRaises(mgr.StepError) as ctx:
+            self.install(with_glimmer=True)
+        self.assertIn("0.40.25", str(ctx.exception))
+        self.assertIn("Glimmer", str(ctx.exception))
+        self.assertEqual(self.platform.pulled, [])
+
+    def test_old_ollama_is_fine_without_glimmer(self):
+        # The higher floor binds only installs that opted in.
+        self.platform.ollama_version = (0, 40, 24)
+        self.assertEqual(self.install(), 0)
+        self.assert_doctor_healthy()
+
+    def test_doctor_fails_w1_when_glimmer_chosen_and_ollama_old(self):
+        self.assertEqual(self.install(with_glimmer=True), 0)
+        self.platform.ollama_version = (0, 40, 24)
+        items = self.new_manager().doctor_items()
+        w1 = [i for i in items if i["name"] == "W1 ollama"][0]
+        self.assertEqual(w1["status"], "FAIL")
+        self.assertIn("0.40.25", w1["detail"])
+        self.assertIn("Glimmer", w1["detail"])
+
+    def test_preflight_budgets_glimmer_only_when_missing(self):
+        # Flint and Qwen already on disk, Glimmer the only new pull:
+        # the budget is Glimmer plus spare (29 GB).
+        self.platform.ollama_installed = True
+        self.platform.server_running = True
+        self.platform.tags = {"flint:latest": {"num_ctx": None},
+                              "qwen3:30b-a3b": {"num_ctx": None}}
+        self.platform.free_bytes = 25_000_000_000
+        self.assertEqual(self.install(with_glimmer=True), 1)
+        self.assertTrue(any("Disk space" in l and "29 GB needed" in l
+                            and "muse-glimmer-1.5" in l
+                            for l in self.lines), self.lines)
+        self.platform.free_bytes = 35_000_000_000
+        self.new_manager()
+        self.assertEqual(self.install(with_glimmer=True), 0)
+        self.assertEqual(self.platform.pulled, ["muse-glimmer-1.5"])
+
+
 class TestStubsAndCli(ManagerCase):
     def test_update_is_an_honest_stub(self):
         self.assertEqual(self.mgr.verb_update(), 0)
@@ -931,19 +1079,22 @@ class TestTemplates(ManagerCase):
         flint = repo_text("models/Modelfile.flint-opencode")
         qwen = repo_text("models/Modelfile.qwen-opencode")
         qwen4 = repo_text("models/Modelfile.qwen4-opencode")
+        glimmer = repo_text("models/Modelfile.glimmer-opencode")
         config = repo_text("config/opencode.json")
         self.assertEqual(mgr.FLINT_MODELF_TEMPLATE, flint)
         self.assertEqual(mgr.QWEN_MODELF_TEMPLATE, qwen)
         self.assertEqual(mgr.QWEN4_MODELF_TEMPLATE, qwen4)
+        self.assertEqual(mgr.GLIMMER_MODELF_TEMPLATE, glimmer)
         self.assertEqual(mgr.CONFIG_TEMPLATE_JSON, config)
 
     def test_rendered_default_config_matches_the_repo_template(self):
         repo_cfg = json.loads((REPO_ROOT / "config" / "opencode.json")
                               .read_bytes())
         # The shipped template is the full config including the
-        # opt-in Qwen4, so full parity needs with_qwen4=True; the
-        # default render (an install that did not opt in) omits it.
-        rendered = json.loads(mgr.render_config(131072, with_qwen4=True))
+        # opt-in Qwen4 and Glimmer, so full parity needs both
+        # opt-ins; the default render omits them.
+        rendered = json.loads(mgr.render_config(
+            131072, with_qwen4=True, with_glimmer=True))
         self.assertEqual(rendered, repo_cfg)
 
 

@@ -12,6 +12,7 @@ Unified memory means one pool serves OS, apps, weights, and KV cache.
 | Flint weights (`flint`, quantized) | 23 GB | Ollama library listing, 2026-10-22 |
 | Qwen3-30B-A3B weights (`qwen3:30b-a3b`) | about 19 GB | Ollama registry, 2026-10-22 |
 | Qwen4-35B-A3B weights (`qwen4`, default tag) | about 37 GB | Ollama library, 2026-12-03; opt-in model, not in the default install |
+| Muse Glimmer 1.5 weights (`muse-glimmer-1.5`, default tag) | about 19 GB | Ollama library, 2026-12-21; opt-in model, not in the default install |
 | KV cache at 128K context | model-dependent; Qwen about 13 GB; Flint unpublished | grows linearly with context |
 | Windows + desktop apps | 8 to 12 GB typical | measure yours |
 | Headroom + its ML models | about 0.5 to 1 GB | plus about 500 MB one-time download |
@@ -41,6 +42,15 @@ that allocation with about 11 GB spare for its KV cache at the 128K pin.
 The larger Qwen4 builds do not fit the allocation: the FP8 build is
 about 57 GB and the BF16 build is about 114 GB, so neither is a Biff
 option at this allocation. Pull the default `qwen4` tag only.
+
+## Glimmer and the GPU allocation
+
+Muse Glimmer 1.5 is a 29.6B dense model; the default Ollama tag is
+about 19 GB, so it fits inside the 48 GB GPU allocation with roughly
+29 GB spare for its KV cache at the 128K pin. Dense means every
+parameter is active per token, so expect slower generation than the
+mixture-of-experts models in this kit; speed on the target hardware
+is unvalidated. Glimmer needs Ollama 0.40.25 or newer.
 
 ## Context settings ladder
 

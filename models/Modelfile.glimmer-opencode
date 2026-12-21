@@ -1,0 +1,23 @@
+# Context-pinned Muse Glimmer 1.5 variant for OpenCode.
+# Build it with:
+#   ollama create glimmer-opencode -f models/Modelfile.glimmer-opencode
+# (The setup scripts build this automatically when WITH_GLIMMER=1, and
+# rewrite the FROM line below to the tag they pulled, so a non-default
+# Glimmer tag pins itself rather than the default tag named below.)
+# Same reasoning as the Flint Modelfile: bake the context in so the
+# runtime default cannot silently shrink it. Glimmer's native context
+# is 1,048,576, but 131072 is the kit's chosen pin: the default tag
+# is about 19 GB against a 48 GB GPU allocation on the 64 GB ProArt,
+# leaving headroom for the KV cache. The setup scripts keep Glimmer
+# on GLIMMER_NUM_CTX (fixed at 131072) even when NUM_CTX raises the
+# Flint pin higher.
+#
+# num_predict is 32768 for Glimmer: it is a thinking model, and the
+# generation budget has to cover reasoning before the answer.
+# Glimmer support arrived in Ollama 0.40.25; older Ollama cannot
+# load it.
+
+FROM muse-glimmer-1.5
+
+PARAMETER num_ctx 131072
+PARAMETER num_predict 32768

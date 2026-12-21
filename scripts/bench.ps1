@@ -20,7 +20,8 @@ try {
 Write-Host "Benchmarking $ModelTag on this machine ($Runs runs, warm-up included as run 1)"
 Write-Host "Effective num_ctx (from /api/show): $numCtx"
 $expectedCtx = if ($env:NUM_CTX) { $env:NUM_CTX } else { "131072" }
-if ($ModelTag -like "*qwen*") { $expectedCtx = if ($env:QWEN_NUM_CTX) { $env:QWEN_NUM_CTX } else { "131072" } }
+if ($ModelTag -like "*glimmer*") { $expectedCtx = if ($env:GLIMMER_NUM_CTX) { $env:GLIMMER_NUM_CTX } else { "131072" } }
+elseif ($ModelTag -like "*qwen*") { $expectedCtx = if ($env:QWEN_NUM_CTX) { $env:QWEN_NUM_CTX } else { "131072" } }
 if ($numCtx -ne $expectedCtx) {
     Write-Host "WARNING: effective num_ctx is $numCtx, not the kit's pinned $expectedCtx." -ForegroundColor Yellow
     Write-Host "Numbers from this run are not comparable to runs at $expectedCtx. The pinned"
