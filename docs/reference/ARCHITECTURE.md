@@ -6,7 +6,7 @@
 - Local model server. OpenAI-compatible API at `http://localhost:11434/v1`, native API at `/api`.
 - Handles model download, quantization selection, and the KV cache.
 - Key environment: `OLLAMA_CONTEXT_LENGTH` sets the server-side context ceiling. The Modelfile `num_ctx` pins it per model and wins where they disagree in practice.
-- Minimum version for this kit: **0.40.25**, the kit target and first release with Glimmer support. Flint's architecture support landed in llama.cpp on 2026-10-21, and Qwen3 also needs a modern build; inference builds older than the architecture they are asked to load fail in confusing ways. Treat the version check as step zero, not an afterthought.
+- Minimum version for this kit: **0.40.25**, the kit target and first release with Glimmer support. The opt-in Spark-X2.6-4B needs only Ollama 0.34.1 or newer, so the kit target covers it. Flint's architecture support landed in llama.cpp on 2026-10-21, and Qwen3 also needs a modern build; inference builds older than the architecture they are asked to load fail in confusing ways. Treat the version check as step zero, not an afterthought.
 
 ### Models (Flint 40B and Qwen3-30B-A3B)
 
@@ -42,6 +42,14 @@ coding-tuned sibling if you prefer a specialist.
 Working style: both are capable local models; Flint's publisher says it
 rewards explicit instructions and smaller subtasks more than frontier cloud
 models, and the same working agreement applies to Qwen.
+
+Three further models are opt-in only and never in the default install:
+Qwen4-35B-A3B (`--with-qwen4`), Muse Glimmer 1.5 (`--with-glimmer`), and
+Spark-X2.6-4B (`--with-spark`, the `q8_0` tag at about 4.4 GB). Each gets
+the same treatment as the first-class pair when chosen: a context-pinned
+`*-opencode` variant at 131072, declared under both providers with
+matching whitelists, and no startup default unless `--set-default` names
+it. An install that did not opt in never declares them.
 
 ### Headroom (compression)
 - Local context compression layer from headroomlabs-ai. Compresses tool outputs, logs, files, and history before they reach the model. Reversible: originals are cached locally (CCR) and the model can retrieve them.

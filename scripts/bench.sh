@@ -34,6 +34,7 @@ EXPECTED_CTX="${NUM_CTX:-131072}"
 case "$MODEL_TAG" in
   *qwen4*) EXPECTED_CTX="${QWEN4_NUM_CTX:-131072}" ;;
   *glimmer*) EXPECTED_CTX="${GLIMMER_NUM_CTX:-131072}" ;;
+  SparkLLM/Spark-X2.6-4B*|spark-opencode|spark-opencode:*) EXPECTED_CTX="${SPARK_NUM_CTX:-131072}" ;;
   *qwen*)  EXPECTED_CTX="${QWEN_NUM_CTX:-131072}" ;;
 esac
 echo "Effective num_ctx (from /api/show): $EFFECTIVE_CTX"

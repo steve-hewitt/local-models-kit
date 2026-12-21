@@ -22,6 +22,8 @@ $ModelTag = if ($env:MODEL_TAG) { $env:MODEL_TAG } else { "flint" }
 # that default even when MODEL_TAG names another tag in the family.
 if ($ModelTag -like "muse-glimmer*" -or $ModelTag -like "glimmer*") {
     $Modelfile = "models/Modelfile.glimmer-opencode"; $DefaultCustom = "glimmer-opencode"
+} elseif ($ModelTag -like "SparkLLM/Spark-X2.6-4B*" -or $ModelTag -eq "spark-opencode" -or $ModelTag -like "spark-opencode:*") {
+    $Modelfile = "models/Modelfile.spark-opencode"; $DefaultCustom = "spark-opencode"
 } elseif ($ModelTag -like "qwen4*") {
     $Modelfile = "models/Modelfile.qwen4-opencode"; $DefaultCustom = "qwen4-opencode"
 } elseif ($ModelTag -like "qwen*") {
@@ -43,6 +45,7 @@ $NumCtx = if ($env:NUM_CTX) { $env:NUM_CTX } else { "131072" }
 $QwenNumCtx = if ($env:QWEN_NUM_CTX) { $env:QWEN_NUM_CTX } else { "131072" }
 $Qwen4NumCtx = if ($env:QWEN4_NUM_CTX) { $env:QWEN4_NUM_CTX } else { "131072" }
 $GlimmerNumCtx = if ($env:GLIMMER_NUM_CTX) { $env:GLIMMER_NUM_CTX } else { "131072" }
+$SparkNumCtx = if ($env:SPARK_NUM_CTX) { $env:SPARK_NUM_CTX } else { "131072" }
 $MinOllama = [version]"0.40.25"
 
 # $ErrorActionPreference = "Stop" does not stop on a native command's
@@ -130,7 +133,7 @@ CheckNative "ollama pull $ModelTag"
 $BuiltName = $null
 $BuiltFrom = $null
 if ($Modelfile) {
-    $PrimaryCtx = if ($ModelTag -like "muse-glimmer*" -or $ModelTag -like "glimmer*") { $GlimmerNumCtx } elseif ($ModelTag -like "qwen4*") { $Qwen4NumCtx } elseif ($ModelTag -like "qwen*") { $QwenNumCtx } else { $NumCtx }
+    $PrimaryCtx = if ($ModelTag -like "SparkLLM/Spark-X2.6-4B*" -or $ModelTag -eq "spark-opencode" -or $ModelTag -like "spark-opencode:*") { $SparkNumCtx } elseif ($ModelTag -like "muse-glimmer*" -or $ModelTag -like "glimmer*") { $GlimmerNumCtx } elseif ($ModelTag -like "qwen4*") { $Qwen4NumCtx } elseif ($ModelTag -like "qwen*") { $QwenNumCtx } else { $NumCtx }
     BuildVariant $CustomTag $ModelTag $Modelfile $PrimaryCtx
     $BuiltName = $CustomTag
     $BuiltFrom = $ModelTag
@@ -187,6 +190,25 @@ if ($env:WITH_GLIMMER -eq "1") {
     }
 }
 
+# --- Optional Spark model (opt-in, not part of the default install) ---------
+if ($env:WITH_SPARK -eq "1") {
+    $SparkTag = if ($env:SPARK_TAG) { $env:SPARK_TAG } else { "SparkLLM/Spark-X2.6-4B:q8_0" }
+    $SparkCustom = if ($env:SPARK_CUSTOM_TAG) { $env:SPARK_CUSTOM_TAG } else { "spark-opencode" }
+    if ((Have "ollama") -and ((ollama --version) -join " ") -match "(\d+\.\d+\.\d+)") {
+        if ([version]$Matches[1] -lt [version]"0.34.1") {
+            Write-Warning "Ollama $($Matches[1]) is older than 0.34.1, the first release with Spark-X2.6 support. Update Ollama before debugging any Spark load failure."
+        }
+    }
+    Write-Host "Pulling optional model $SparkTag (about 4.4 GB, one-time)..."
+    ollama pull $SparkTag
+    CheckNative "ollama pull $SparkTag"
+    if ($BuiltName -eq $SparkCustom -and $BuiltFrom -eq $SparkTag) {
+        Write-Host "Variant $SparkCustom was already built from $SparkTag above; skipping the duplicate build."
+    } else {
+        BuildVariant $SparkCustom $SparkTag "models/Modelfile.spark-opencode" $SparkNumCtx
+    }
+}
+
 # --- OpenCode config ------------------------------------------------------
 # Merge only the kit's two provider blocks into an existing config. The
 # installed context limits and picker labels are written from NUM_CTX /
@@ -201,7 +223,7 @@ function InstallConfig($Dest) {
     $cfg = Get-Content "$KitRoot\config\opencode.json" -Raw | ConvertFrom-Json
     foreach ($pname in $cfg.provider.PSObject.Properties.Name) {
         foreach ($key in $cfg.provider.$pname.models.PSObject.Properties.Name) {
-            $ctx = if ($key -like "glimmer*") { [int]$GlimmerNumCtx } elseif ($key -like "qwen4*") { [int]$Qwen4NumCtx } elseif ($key -like "qwen*") { [int]$QwenNumCtx } else { [int]$NumCtx }
+            $ctx = if ($key -eq "spark-opencode:latest") { [int]$SparkNumCtx } elseif ($key -like "glimmer*") { [int]$GlimmerNumCtx } elseif ($key -like "qwen4*") { [int]$Qwen4NumCtx } elseif ($key -like "qwen*") { [int]$QwenNumCtx } else { [int]$NumCtx }
             $cfg.provider.$pname.models.$key.limit.context = $ctx
             $cfg.provider.$pname.models.$key.name = $cfg.provider.$pname.models.$key.name -replace "128K", (CtxLabel $ctx)
         }
@@ -228,14 +250,14 @@ function InstallConfig($Dest) {
         $existing.provider | Add-Member -MemberType NoteProperty -Name $pname -Value $cfg.provider.$pname -Force
     }
     if ($env:KIT_SET_DEFAULT -eq "1") {
-        if ($BuiltName -in @("flint-opencode", "qwen-opencode", "qwen4-opencode", "glimmer-opencode")) {
+        if ($BuiltName -in @("flint-opencode", "qwen-opencode", "qwen4-opencode", "glimmer-opencode", "spark-opencode")) {
             $existing | Add-Member -MemberType NoteProperty -Name model -Value "ollama/${BuiltName}:latest" -Force
         } else {
             Write-Warning "KIT_SET_DEFAULT=1 but no standard pinned variant was built; no model field was written."
         }
     }
     ($existing | ConvertTo-Json -Depth 20) | Set-Content $Dest
-    Write-Host "Kit provider blocks merged into $Dest (Flint context $NumCtx, Qwen context $QwenNumCtx, Qwen4 context $Qwen4NumCtx, Glimmer context $GlimmerNumCtx)"
+    Write-Host "Kit provider blocks merged into $Dest (Flint context $NumCtx, Qwen context $QwenNumCtx, Qwen4 context $Qwen4NumCtx, Glimmer context $GlimmerNumCtx, Spark context $SparkNumCtx)"
 }
 # ServerOnly skips this too: the config belongs to the OpenCode side,
 # which in that topology is the WSL home directory, not Windows.

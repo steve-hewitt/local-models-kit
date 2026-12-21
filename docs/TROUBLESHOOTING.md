@@ -5,7 +5,9 @@ Ordered by how likely each one is to bite on a fresh install.
 ## 1. Model fails to load, unknown architecture, or garbage errors on first pull
 
 Your inference build predates the model. Flint support landed 2026-10-21;
-Qwen3 also needs a modern build.
+Qwen3 also needs a modern build. The opt-in Spark-X2.6-4B needs Ollama
+0.34.1 or newer, and its `spark2_5` architecture is the usual suspect on
+an older runtime.
 
 Fix: update Ollama to 0.40.25 or newer, restart the service, pull again. Confirm
 the version before debugging anything else.
@@ -60,6 +62,13 @@ passing quietly.
 The first prompt pays model load, and both models are thinking-capable; a
 one-word greeting can spend hundreds of reasoning tokens. Give it minutes, not
 seconds, especially CPU-only. Watch `ollama ps` and the server log.
+
+Spark-X2.6-4B has a sharper version of this: a reported test saw its
+thinking reach about 6,000 tokens without a final answer. The kit caps
+generation at num_predict 32768, so a runaway turn ends eventually, but
+it can end empty. That is a known failure shape of the model, not a
+broken install; retry the turn, shorten the ask, or pick another model
+for that task.
 
 ## 4. Model runs, but painfully slowly
 

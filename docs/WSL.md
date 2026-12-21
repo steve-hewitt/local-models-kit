@@ -45,7 +45,8 @@ winget install Git.Git
 ```
 
 Ollama 0.40.25 or newer is required; it is the kit target and the first
-release with Glimmer support.
+release with Glimmer support. The opt-in Spark-X2.6-4B needs only
+Ollama 0.34.1 or newer, so the kit target covers it.
 
 ### Step 3. Set the server environment and restart Ollama
 

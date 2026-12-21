@@ -93,6 +93,7 @@ jobs:
               "Modelfile.qwen-opencode": "qwen-opencode:latest",
               "Modelfile.qwen4-opencode": "qwen4-opencode:latest",
               "Modelfile.glimmer-opencode": "glimmer-opencode:latest",
+              "Modelfile.spark-opencode": "spark-opencode:latest",
           }
           for name, key in families.items():
               mf = pathlib.Path("models") / name

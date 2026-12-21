@@ -1,0 +1,32 @@
+# Context-pinned Spark-X2.6-4B variant for OpenCode.
+# Build it with:
+#   ollama create spark-opencode -f models/Modelfile.spark-opencode
+# (The setup scripts build this automatically when WITH_SPARK=1, and
+# rewrite the FROM line below to the tag they pulled, so a non-default
+# Spark tag pins itself rather than the default tag named below.)
+# Same reasoning as the Flint Modelfile: bake the context in so the
+# runtime default cannot silently shrink it. Spark-X2.6-4B's native
+# context is 1,048,576, but 131072 is the kit's chosen pin: 128K is
+# the kit's floor for agent work, and pinning there leaves KV cache
+# headroom inside the 48 GB GPU allocation on the 64 GB ProArt
+# instead of budgeting for a 1M window no agent turn will fill. The
+# hybrid sliding-window attention keeps the KV cache cheap at this
+# pin. The kit pulls the q8_0 tag (about 4.4 GB), not the default
+# tag (an 8.2 GB BF16 build) and not q4_k_m (about 3.5 GB): at this
+# size the extra precision costs almost nothing on the target
+# machine. The setup scripts keep Spark on SPARK_NUM_CTX (fixed at
+# 131072) even when NUM_CTX raises the Flint pin higher.
+#
+# num_predict is 32768 for Spark: it is a thinking model, and the
+# generation budget has to cover reasoning before the answer. That
+# cap is a budget, not a guarantee of an answer: a reported test
+# saw thinking spend thousands of tokens without reaching a final
+# reply, so a turn that ends empty is a known failure shape, not a
+# broken install. No sampling parameters are pinned here.
+# Spark support needs Ollama 0.34.1 or newer; the kit target,
+# 0.40.25, already covers it.
+
+FROM SparkLLM/Spark-X2.6-4B:q8_0
+
+PARAMETER num_ctx 131072
+PARAMETER num_predict 32768

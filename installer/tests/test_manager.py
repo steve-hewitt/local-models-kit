@@ -39,7 +39,7 @@ class ManagerCase(unittest.TestCase):
         self._env = mock.patch.dict(os.environ)
         self._env.start()
         for key in ("LOCAL_MODELS_KIT_FAIL_STEP", "WITH_FLINT", "WITH_QWEN",
-                    "WITH_QWEN4", "WITH_GLIMMER",
+                    "WITH_QWEN4", "WITH_GLIMMER", "WITH_SPARK",
                     "NUM_CTX", "WITH_COMFYUI", "LOCAL_MODELS_KIT_ROOT",
                     "LOCAL_MODELS_KIT_SOURCE_ROOT"):
             os.environ.pop(key, None)
@@ -660,6 +660,9 @@ class TestDefaultChoices(ManagerCase):
         # Glimmer is opt-in too.
         self.assertFalse(choices["with_glimmer"])
         self.assertEqual(choices["glimmer_num_ctx"], 131072)
+        # Spark is opt-in too.
+        self.assertFalse(choices["with_spark"])
+        self.assertEqual(choices["spark_num_ctx"], 131072)
 
     def test_qwen4_opt_in_by_flag_and_env(self):
         self.assertTrue(
@@ -679,6 +682,25 @@ class TestDefaultChoices(ManagerCase):
         self.assertFalse(
             self.new_manager().resolve_choices(
                 with_glimmer=False)["with_glimmer"])
+
+    def test_spark_opt_in_by_flag_and_env(self):
+        self.assertTrue(
+            self.mgr.resolve_choices(with_spark=True)["with_spark"])
+        with mock.patch.dict(os.environ, {"WITH_SPARK": "1"}):
+            self.assertTrue(
+                self.new_manager().resolve_choices()["with_spark"])
+        self.assertFalse(
+            self.new_manager().resolve_choices(
+                with_spark=False)["with_spark"])
+
+    def test_no_model_at_all_is_refused_and_names_spark(self):
+        # The guard behind the spark-only install: opting every model
+        # out, Spark included, is an error that names the way back in.
+        with self.assertRaises(mgr.StepError) as ctx:
+            self.mgr.resolve_choices(with_flint=False, with_qwen=False,
+                                     with_qwen4=False, with_glimmer=False,
+                                     with_spark=False)
+        self.assertIn("--with-spark", str(ctx.exception))
 
     def test_set_default_is_recorded_as_an_opt_in(self):
         self.assertTrue(self.mgr.resolve_choices(set_default=True)["set_default"])
@@ -830,6 +852,31 @@ class TestRenderConfigChoices(ManagerCase):
             self.assertIn("glimmer-opencode:latest",
                           provider["whitelist"])
 
+    def test_spark_out_by_default_removes_spark_everywhere(self):
+        cfg = json.loads(mgr.render_config(131072))
+        self.assertNotIn("model", cfg)
+        for provider in cfg["provider"].values():
+            self.assertNotIn("spark-opencode:latest", provider["models"])
+            self.assertNotIn("spark-opencode:latest",
+                             provider["whitelist"])
+            self.assertEqual(provider["whitelist"],
+                             list(provider["models"].keys()))
+            self.assertIn("qwen-opencode:latest", provider["models"])
+
+    def test_spark_in_adds_it_to_both_providers_at_its_pin(self):
+        cfg = json.loads(mgr.render_config(262144, with_spark=True))
+        for pname, provider in cfg["provider"].items():
+            spark = provider["models"]["spark-opencode:latest"]
+            self.assertEqual(spark["limit"]["context"], 131072)
+            self.assertEqual(spark["limit"]["output"], 32768)
+            self.assertTrue(spark["tool_call"])
+            self.assertIn("spark-opencode:latest",
+                          provider["whitelist"])
+            want_name = "Spark-X2.6 4B, context-pinned 128K"
+            if pname == "headroom":
+                want_name += ", via Headroom"
+            self.assertEqual(spark["name"], want_name)
+
     def test_qwen_out_with_qwen4_in_keeps_only_qwen4(self):
         # The prefix trap: "qwen4-opencode" starts with "qwen", so
         # opting Qwen3 out must not drag Qwen4 out with it, and the
@@ -863,10 +910,21 @@ class TestRenderConfigChoices(ManagerCase):
             set_default=True))
         self.assertEqual(glimmer["model"],
                          "ollama/glimmer-opencode:latest")
-        # Primary order is unchanged when Glimmer joins a fuller
-        # install: Flint still wins.
+        spark = json.loads(mgr.render_config(
+            131072, with_flint=False, with_qwen=False, with_spark=True,
+            set_default=True))
+        self.assertEqual(spark["model"],
+                         "ollama/spark-opencode:latest")
+        # Primary order is unchanged when the opt-ins join a fuller
+        # install: Flint still wins, and Glimmer still beats Spark.
+        glimmer_spark = json.loads(mgr.render_config(
+            131072, with_flint=False, with_qwen=False, with_glimmer=True,
+            with_spark=True, set_default=True))
+        self.assertEqual(glimmer_spark["model"],
+                         "ollama/glimmer-opencode:latest")
         full = json.loads(mgr.render_config(
-            131072, with_qwen4=True, with_glimmer=True, set_default=True))
+            131072, with_qwen4=True, with_glimmer=True, with_spark=True,
+            set_default=True))
         self.assertEqual(full["model"], "ollama/flint-opencode:latest")
 
 
@@ -1048,6 +1106,93 @@ class TestGlimmerInstall(ManagerCase):
         self.assertEqual(self.platform.pulled, ["muse-glimmer-1.5"])
 
 
+class TestSparkInstall(ManagerCase):
+    def test_install_with_spark_pulls_and_builds_it(self):
+        self.assertEqual(self.install(with_spark=True), 0)
+        self.assertEqual(self.platform.pulled,
+                         ["flint", "qwen3:30b-a3b",
+                          "SparkLLM/Spark-X2.6-4B:q8_0"])
+        self.assertEqual(self.platform.created,
+                         ["flint-opencode", "qwen-opencode",
+                          "spark-opencode"])
+        self.assertEqual(
+            self.platform.tags["spark-opencode:latest"]["num_ctx"],
+            131072)
+        self.assert_doctor_healthy()
+        cfg = json.loads(self.installed_config())
+        self.assertNotIn("model", cfg)
+        for provider in cfg["provider"].values():
+            spark = provider["models"]["spark-opencode:latest"]
+            self.assertEqual(spark["limit"],
+                             {"context": 131072, "output": 32768})
+            self.assertIn("spark-opencode:latest",
+                          provider["whitelist"])
+        state = json.loads((self.root / "state.json").read_bytes())
+        self.assertTrue(state["choices"]["with_spark"])
+
+    def test_spark_only_install_is_valid(self):
+        self.assertEqual(self.install(with_flint=False, with_qwen=False,
+                                      with_spark=True,
+                                      set_default=True), 0)
+        self.assertEqual(self.platform.pulled,
+                         ["SparkLLM/Spark-X2.6-4B:q8_0"])
+        self.assertEqual(self.platform.created, ["spark-opencode"])
+        self.assert_doctor_healthy()
+        cfg = json.loads(self.installed_config())
+        self.assertEqual(cfg["model"], "ollama/spark-opencode:latest")
+        for provider in cfg["provider"].values():
+            self.assertEqual(list(provider["models"].keys()),
+                             ["spark-opencode:latest"])
+            self.assertEqual(provider["whitelist"],
+                             ["spark-opencode:latest"])
+
+    def test_spark_with_glimmer_and_no_default_stack(self):
+        self.assertEqual(self.install(with_flint=False, with_qwen=False,
+                                      with_glimmer=True,
+                                      with_spark=True), 0)
+        self.assertEqual(self.platform.pulled,
+                         ["muse-glimmer-1.5",
+                          "SparkLLM/Spark-X2.6-4B:q8_0"])
+        cfg = json.loads(self.installed_config())
+        self.assertNotIn("model", cfg)
+        for provider in cfg["provider"].values():
+            self.assertEqual(sorted(provider["models"].keys()),
+                             ["glimmer-opencode:latest",
+                              "spark-opencode:latest"])
+
+    def test_spark_choice_round_trips_through_state(self):
+        self.assertEqual(self.install(with_spark=True), 0)
+        # A later bare install resumes the recorded shape: Spark
+        # stays in without the flag being repeated.
+        choices = self.new_manager().resolve_choices()
+        self.assertTrue(choices["with_spark"])
+        self.assertEqual(choices["spark_num_ctx"], 131072)
+        # And --no-spark is the recorded way back out.
+        choices = self.new_manager().resolve_choices(with_spark=False)
+        self.assertFalse(choices["with_spark"])
+        self.mgr.save_state()  # verb_install persists the resolved shape
+        self.assertFalse(
+            self.new_manager().resolve_choices()["with_spark"])
+
+    def test_preflight_budgets_spark_only_when_missing(self):
+        # Flint and Qwen already on disk, Spark the only new pull:
+        # the budget is Spark q8_0 plus spare (about 14.4 GB).
+        self.platform.ollama_installed = True
+        self.platform.server_running = True
+        self.platform.tags = {"flint:latest": {"num_ctx": None},
+                              "qwen3:30b-a3b": {"num_ctx": None}}
+        self.platform.free_bytes = 12_000_000_000
+        self.assertEqual(self.install(with_spark=True), 1)
+        self.assertTrue(any("Disk space" in l and "14 GB needed" in l
+                            and "SparkLLM/Spark-X2.6-4B:q8_0" in l
+                            for l in self.lines), self.lines)
+        self.platform.free_bytes = 16_000_000_000
+        self.new_manager()
+        self.assertEqual(self.install(with_spark=True), 0)
+        self.assertEqual(self.platform.pulled,
+                         ["SparkLLM/Spark-X2.6-4B:q8_0"])
+
+
 class TestStubsAndCli(ManagerCase):
     def test_update_is_an_honest_stub(self):
         self.assertEqual(self.mgr.verb_update(), 0)
@@ -1081,21 +1226,23 @@ class TestTemplates(ManagerCase):
         qwen = repo_text("models/Modelfile.qwen-opencode")
         qwen4 = repo_text("models/Modelfile.qwen4-opencode")
         glimmer = repo_text("models/Modelfile.glimmer-opencode")
+        spark = repo_text("models/Modelfile.spark-opencode")
         config = repo_text("config/opencode.json")
         self.assertEqual(mgr.FLINT_MODELF_TEMPLATE, flint)
         self.assertEqual(mgr.QWEN_MODELF_TEMPLATE, qwen)
         self.assertEqual(mgr.QWEN4_MODELF_TEMPLATE, qwen4)
         self.assertEqual(mgr.GLIMMER_MODELF_TEMPLATE, glimmer)
+        self.assertEqual(mgr.SPARK_MODELF_TEMPLATE, spark)
         self.assertEqual(mgr.CONFIG_TEMPLATE_JSON, config)
 
     def test_rendered_default_config_matches_the_repo_template(self):
         repo_cfg = json.loads((REPO_ROOT / "config" / "opencode.json")
                               .read_bytes())
         # The shipped template is the full config including the
-        # opt-in Qwen4 and Glimmer, so full parity needs both
-        # opt-ins; the default render omits them.
+        # opt-in Qwen4, Glimmer, and Spark, so full parity needs all
+        # three opt-ins; the default render omits them.
         rendered = json.loads(mgr.render_config(
-            131072, with_qwen4=True, with_glimmer=True))
+            131072, with_qwen4=True, with_glimmer=True, with_spark=True))
         self.assertEqual(rendered, repo_cfg)
 
 

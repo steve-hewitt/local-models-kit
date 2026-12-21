@@ -13,6 +13,7 @@ Unified memory means one pool serves OS, apps, weights, and KV cache.
 | Qwen3-30B-A3B weights (`qwen3:30b-a3b`) | about 19 GB | Ollama registry, 2026-10-22 |
 | Qwen4-35B-A3B weights (`qwen4`, default tag) | about 37 GB | Ollama library, 2026-12-03; opt-in model, not in the default install |
 | Muse Glimmer 1.5 weights (`muse-glimmer-1.5`, default tag) | about 19 GB | Ollama library, 2026-12-21; opt-in model, not in the default install |
+| Spark-X2.6-4B weights (`SparkLLM/Spark-X2.6-4B:q8_0`) | about 4.4 GB | Ollama library, 2026-12-21; opt-in model, not in the default install |
 | KV cache at 128K context | model-dependent; Qwen about 13 GB; Flint unpublished | grows linearly with context |
 | Windows + desktop apps | 8 to 12 GB typical | measure yours |
 | Headroom + its ML models | about 0.5 to 1 GB | plus about 500 MB one-time download |
@@ -51,6 +52,20 @@ about 19 GB, so it fits inside the 48 GB GPU allocation with roughly
 parameter is active per token, so expect slower generation than the
 mixture-of-experts models in this kit; speed on the target hardware
 is unvalidated. Glimmer needs Ollama 0.40.25 or newer.
+
+## Spark and the GPU allocation
+
+Spark-X2.6-4B is a 4B dense model. The kit pulls the `q8_0` tag at
+about 4.4 GB, not the default tag (an 8.2 GB BF16 build) and not
+`q4_k_m` (about 3.5 GB): at this size the extra precision costs
+almost nothing against the 48 GB GPU allocation, which leaves
+roughly 43 GB spare. Its native context is 1,048,576, but the kit
+pins 131072 like every other model: 128K is the kit floor, and the
+hybrid sliding-window attention keeps the KV cache cheap at that
+pin. Dense means every parameter is active per token, but the model
+is small enough that fit is not the question; speed and agent
+quality on the target hardware are unvalidated. Spark needs Ollama
+0.34.1 or newer, which the kit target already covers.
 
 ## Context settings ladder
 

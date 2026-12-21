@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Added Spark-X2.6-4B as a fifth, opt-in model. It is not in the
+  default install: `install --with-spark` (or `WITH_SPARK=1` on the
+  manual script path) pulls the `SparkLLM/Spark-X2.6-4B:q8_0` tag
+  (about 4.4 GB; the default tag is an 8.2 GB BF16 build and
+  `q4_k_m` is about 3.5 GB) and builds `spark-opencode` at num_ctx
+  131072 and num_predict 32768, declared under both the `ollama` and
+  `headroom` providers with matching picker whitelists. Spark needs
+  Ollama 0.34.1 or newer, which the kit target (0.40.25) already
+  covers, so choosing it does not raise the W1 version floor. A
+  Spark-only install is valid, and `--set-default` can name it when
+  it is the only model chosen. The Spark pin stays at 131072 even
+  when NUM_CTX raises Flint. Live validation on the target hardware
+  is still pending, and a reported thinking runaway (thousands of
+  reasoning tokens with no final answer) is carried as a known
+  failure shape in the validation ledger.
+
 - Added Muse Glimmer 1.5 as a fourth, opt-in model. It is not in the
   default install: `install --with-glimmer` (or `WITH_GLIMMER=1` on the
   manual script path) pulls the `muse-glimmer-1.5` tag (about 19 GB)

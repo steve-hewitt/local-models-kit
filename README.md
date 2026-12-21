@@ -49,6 +49,16 @@ to pull the `muse-glimmer-1.5` tag (about 19 GB) and build its
 providers like the other models. The kit targets Ollama 0.40.25 or
 newer for every install; it is the first release with Glimmer support.
 
+Spark-X2.6-4B is a fifth model, also opt-in. Add `--with-spark` to
+the install command (or `WITH_SPARK=1` on the manual script path) to
+pull the `SparkLLM/Spark-X2.6-4B:q8_0` tag (about 4.4 GB; the
+default tag is an 8.2 GB BF16 build) and build its `spark-opencode`
+variant at the same 128K pin, declared under both providers like the
+other models. Spark needs Ollama 0.34.1 or newer, which the kit
+target already covers. It is a small dense thinking model aimed at
+on-device agent work; speed and quality on the target hardware are
+unvalidated.
+
 The first run downloads both models (about 42 GB) plus the ComfyUI archive and
 model files (about 21 GB). Give it time; do not kill it at the first quiet
 minute.
@@ -83,8 +93,9 @@ installed, both pin 128K context, and both appear under the `ollama` and
 `headroom` providers. Pick either in `/models` inside OpenCode, or per run
 with `opencode run -m ollama/qwen-opencode:latest`. An install that opted
 in to Qwen4 adds `ollama/qwen4-opencode:latest` (and its Headroom twin) to
-the same picker, and an install that opted in to Glimmer adds
-`ollama/glimmer-opencode:latest` the same way.
+the same picker, an install that opted in to Glimmer adds
+`ollama/glimmer-opencode:latest` the same way, and an install that
+opted in to Spark adds `ollama/spark-opencode:latest`.
 
 To set a startup default yourself, add
 `"model": "ollama/flint-opencode:latest"` (or
@@ -129,6 +140,7 @@ Details: [docs/reference/VALIDATION.md](docs/reference/VALIDATION.md).
 ## License
 
 MIT for the kit code and docs. Flint is Apache 2.0 (Recursive); Qwen3 and
-Qwen4 are Apache 2.0 (Alibaba); Muse Glimmer 1.5 is Apache 2.0 (Meta).
+Qwen4 are Apache 2.0 (Alibaba); Muse Glimmer 1.5 is Apache 2.0 (Meta);
+Spark-X2.6 is Apache 2.0 (SparkLLM).
 Headroom is Apache 2.0. Ollama is MIT. OpenCode has its
 own license; this kit only ships configuration for it.

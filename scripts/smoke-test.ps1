@@ -18,7 +18,8 @@
 $KitRoot = Split-Path -Parent $PSScriptRoot
 $ModelTag = if ($env:MODEL_TAG) { $env:MODEL_TAG } else { "flint" }
 $ExpectedCtx = if ($env:NUM_CTX) { [int]$env:NUM_CTX } else { 131072 }
-if ($ModelTag -like "muse-glimmer*" -or $ModelTag -like "glimmer*") { $ExpectedCtx = if ($env:GLIMMER_NUM_CTX) { [int]$env:GLIMMER_NUM_CTX } else { 131072 } }
+if ($ModelTag -like "SparkLLM/Spark-X2.6-4B*" -or $ModelTag -eq "spark-opencode" -or $ModelTag -like "spark-opencode:*") { $ExpectedCtx = if ($env:SPARK_NUM_CTX) { [int]$env:SPARK_NUM_CTX } else { 131072 } }
+elseif ($ModelTag -like "muse-glimmer*" -or $ModelTag -like "glimmer*") { $ExpectedCtx = if ($env:GLIMMER_NUM_CTX) { [int]$env:GLIMMER_NUM_CTX } else { 131072 } }
 elseif ($ModelTag -like "qwen*") { $ExpectedCtx = if ($env:QWEN_NUM_CTX) { [int]$env:QWEN_NUM_CTX } else { 131072 } }
 $fail = 0
 $warn = 0
@@ -28,6 +29,7 @@ $warn = 0
 # 4096, which truncates OpenCode's prompt.
 if ($ModelTag -match "-opencode") { $Selected = $ModelTag }
 elseif ($ModelTag -like "flint*") { $Selected = if ($env:CUSTOM_MODEL_TAG) { $env:CUSTOM_MODEL_TAG } else { "flint-opencode" } }
+elseif ($ModelTag -like "SparkLLM/Spark-X2.6-4B*") { $Selected = if ($env:SPARK_CUSTOM_TAG) { $env:SPARK_CUSTOM_TAG } else { "spark-opencode" } }
 elseif ($ModelTag -like "muse-glimmer*" -or $ModelTag -like "glimmer*") { $Selected = if ($env:GLIMMER_CUSTOM_TAG) { $env:GLIMMER_CUSTOM_TAG } else { "glimmer-opencode" } }
 elseif ($ModelTag -like "qwen*") { $Selected = if ($env:QWEN_CUSTOM_TAG) { $env:QWEN_CUSTOM_TAG } else { "qwen-opencode" } }
 else { $Selected = $ModelTag }
@@ -53,6 +55,7 @@ try {
     $flintCtx = [int](Select-String -Path (Join-Path $KitRoot "models\Modelfile.flint-opencode") -Pattern "PARAMETER num_ctx (\d+)").Matches[0].Groups[1].Value
     $qwenCtx = [int](Select-String -Path (Join-Path $KitRoot "models\Modelfile.qwen-opencode") -Pattern "PARAMETER num_ctx (\d+)").Matches[0].Groups[1].Value
     $glimmerCtx = [int](Select-String -Path (Join-Path $KitRoot "models\Modelfile.glimmer-opencode") -Pattern "PARAMETER num_ctx (\d+)").Matches[0].Groups[1].Value
+    $sparkCtx = [int](Select-String -Path (Join-Path $KitRoot "models\Modelfile.spark-opencode") -Pattern "PARAMETER num_ctx (\d+)").Matches[0].Groups[1].Value
     $ok = $true
     $defaultProp = $cfg.PSObject.Properties["model"]
     if ($defaultProp -and $defaultProp.Value) {
@@ -68,7 +71,7 @@ try {
         if ($declared.Count -ne $whitelist.Count) { $ok = $false }
         foreach ($key in $declared) {
             if ($key -notmatch "-opencode") { $ok = $false }
-            $wantCtx = if ($key -like "glimmer*") { $glimmerCtx } elseif ($key -like "qwen*") { $qwenCtx } else { $flintCtx }
+            $wantCtx = if ($key -eq "spark-opencode:latest") { $sparkCtx } elseif ($key -like "glimmer*") { $glimmerCtx } elseif ($key -like "qwen*") { $qwenCtx } else { $flintCtx }
             if ($cfg.provider.$pname.models.$key.limit.context -ne $wantCtx) { $ok = $false }
             if ($whitelist -notcontains $key) { $ok = $false }
         }

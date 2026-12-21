@@ -24,6 +24,7 @@ NUM_CTX="${NUM_CTX:-131072}"
 QWEN_NUM_CTX="${QWEN_NUM_CTX:-131072}"
 QWEN4_NUM_CTX="${QWEN4_NUM_CTX:-131072}"
 GLIMMER_NUM_CTX="${GLIMMER_NUM_CTX:-131072}"
+SPARK_NUM_CTX="${SPARK_NUM_CTX:-131072}"
 MIN_OLLAMA="0.40.25"
 
 CLIENT_ONLY="${KIT_CLIENT_ONLY:-0}"
@@ -148,6 +149,7 @@ ollama pull "$MODEL_TAG"
 case "$MODEL_TAG" in
   qwen4*) MODELF="models/Modelfile.qwen4-opencode"; DEFAULT_CUSTOM="qwen4-opencode" ;;
   muse-glimmer*|glimmer*) MODELF="models/Modelfile.glimmer-opencode"; DEFAULT_CUSTOM="glimmer-opencode" ;;
+  SparkLLM/Spark-X2.6-4B*|spark-opencode|spark-opencode:*) MODELF="models/Modelfile.spark-opencode"; DEFAULT_CUSTOM="spark-opencode" ;;
   flint*) MODELF="models/Modelfile.flint-opencode"; DEFAULT_CUSTOM="flint-opencode" ;;
   qwen*)  MODELF="models/Modelfile.qwen-opencode";  DEFAULT_CUSTOM="qwen-opencode" ;;
   *)      MODELF="" ;;
@@ -159,6 +161,7 @@ if [ -n "$MODELF" ]; then
   case "$MODEL_TAG" in
     qwen4*) BUILD_CTX="$QWEN4_NUM_CTX" ;;
     muse-glimmer*|glimmer*) BUILD_CTX="$GLIMMER_NUM_CTX" ;;
+    SparkLLM/Spark-X2.6-4B*|spark-opencode|spark-opencode:*) BUILD_CTX="$SPARK_NUM_CTX" ;;
     qwen*)  BUILD_CTX="$QWEN_NUM_CTX" ;;
     *)      BUILD_CTX="$NUM_CTX" ;;
   esac
@@ -235,6 +238,28 @@ if [ "${WITH_GLIMMER:-0}" = "1" ]; then
     rm -f "$TMP_MODELF"
   fi
 fi
+
+# --- Optional Spark model (opt-in, not part of the default install) ---------
+if [ "${WITH_SPARK:-0}" = "1" ]; then
+  SPARK_TAG="${SPARK_TAG:-SparkLLM/Spark-X2.6-4B:q8_0}"
+  SPARK_CUSTOM_TAG="${SPARK_CUSTOM_TAG:-spark-opencode}"
+  if [ -n "${OLLAMA_VER:-}" ] && version_lt "$OLLAMA_VER" "0.34.1"; then
+    echo "WARNING: Ollama $OLLAMA_VER is older than 0.34.1, the first"
+    echo "release with Spark-X2.6 support. Update Ollama before"
+    echo "debugging any Spark load failure."
+  fi
+  echo "Pulling optional model $SPARK_TAG (about 4.4 GB, one-time)..."
+  ollama pull "$SPARK_TAG"
+  if [ "$BUILT_NAME" = "$SPARK_CUSTOM_TAG" ] && [ "$BUILT_FROM" = "$SPARK_TAG" ]; then
+    echo "Variant $SPARK_CUSTOM_TAG was already built from $SPARK_TAG above; skipping the duplicate build."
+  else
+    TMP_MODELF="$(mktemp)"
+    sed -e "s|^FROM .*|FROM $SPARK_TAG|" -e "s|^PARAMETER num_ctx .*|PARAMETER num_ctx $SPARK_NUM_CTX|" "$KIT_ROOT/models/Modelfile.spark-opencode" > "$TMP_MODELF"
+    echo "Building context-pinned variant $SPARK_CUSTOM_TAG from $SPARK_TAG (context $SPARK_NUM_CTX)..."
+    ollama create "$SPARK_CUSTOM_TAG" -f "$TMP_MODELF"
+    rm -f "$TMP_MODELF"
+  fi
+fi
 fi
 
 # --- OpenCode config ------------------------------------------------------
@@ -249,10 +274,10 @@ install_config() {
   if command -v python3 >/dev/null 2>&1; then
     KIT_SET_DEFAULT="${KIT_SET_DEFAULT:-0}" \
     PRIMARY_VARIANT="${BUILT_NAME:-}" \
-    python3 - "$KIT_ROOT/config/opencode.json" "$CONFIG_PATH" "$NUM_CTX" "$QWEN_NUM_CTX" "$QWEN4_NUM_CTX" "$GLIMMER_NUM_CTX" <<'PYEOF'
+    python3 - "$KIT_ROOT/config/opencode.json" "$CONFIG_PATH" "$NUM_CTX" "$QWEN_NUM_CTX" "$QWEN4_NUM_CTX" "$GLIMMER_NUM_CTX" "$SPARK_NUM_CTX" <<'PYEOF'
 import json, os, sys
 src, dst = sys.argv[1], sys.argv[2]
-flint_ctx, qwen_ctx, qwen4_ctx, glimmer_ctx = int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5]), int(sys.argv[6])
+flint_ctx, qwen_ctx, qwen4_ctx, glimmer_ctx, spark_ctx = int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5]), int(sys.argv[6]), int(sys.argv[7])
 set_default = os.environ.get("KIT_SET_DEFAULT") == "1"
 primary = os.environ.get("PRIMARY_VARIANT", "").strip()
 def label(n):
@@ -269,7 +294,7 @@ def load(path):
 cfg = load(src)
 for provider in cfg["provider"].values():
     for key, model in provider["models"].items():
-        ctx = glimmer_ctx if key.startswith("glimmer") else (qwen4_ctx if key.startswith("qwen4") else (qwen_ctx if key.startswith("qwen") else flint_ctx))
+        ctx = spark_ctx if key == "spark-opencode:latest" else (glimmer_ctx if key.startswith("glimmer") else (qwen4_ctx if key.startswith("qwen4") else (qwen_ctx if key.startswith("qwen") else flint_ctx)))
         model["limit"]["context"] = ctx
         model["name"] = model["name"].replace("128K", label(ctx))
 if os.path.exists(dst):
@@ -282,7 +307,7 @@ if not isinstance(providers, dict):
 for key in ("ollama", "headroom"):
     providers[key] = cfg["provider"][key]
 if set_default:
-    if primary in ("flint-opencode", "qwen-opencode", "qwen4-opencode", "glimmer-opencode"):
+    if primary in ("flint-opencode", "qwen-opencode", "qwen4-opencode", "glimmer-opencode", "spark-opencode"):
         existing["model"] = f"ollama/{primary}:latest"
     else:
         print("KIT_SET_DEFAULT=1 but no standard pinned variant was built; "
@@ -290,7 +315,7 @@ if set_default:
 with open(dst, "w") as f:
     json.dump(existing, f, indent=2)
     f.write("\n")
-print(f"Kit provider blocks merged into {dst} (Flint context {flint_ctx}, Qwen context {qwen_ctx}, Qwen4 context {qwen4_ctx}, Glimmer context {glimmer_ctx})")
+print(f"Kit provider blocks merged into {dst} (Flint context {flint_ctx}, Qwen context {qwen_ctx}, Qwen4 context {qwen4_ctx}, Glimmer context {glimmer_ctx}, Spark context {spark_ctx})")
 PYEOF
   elif [ -f "$CONFIG_PATH" ]; then
     echo "WARNING: python3 not found; cannot merge safely."
