@@ -19,6 +19,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -38,6 +39,7 @@ class ManagerCase(unittest.TestCase):
         self._env = mock.patch.dict(os.environ)
         self._env.start()
         for key in ("LOCAL_MODELS_KIT_FAIL_STEP", "WITH_FLINT", "WITH_QWEN",
+                    "WITH_QWEN4",
                     "NUM_CTX", "WITH_COMFYUI", "LOCAL_MODELS_KIT_ROOT",
                     "LOCAL_MODELS_KIT_SOURCE_ROOT"):
             os.environ.pop(key, None)
@@ -166,6 +168,26 @@ class TestInstall(ManagerCase):
         self.assertEqual(self.install(distro="Debian"), 1)
         self.assertTrue(any("WSL distro" in l and "Debian" in l
                             for l in self.lines))
+
+    def test_preflight_budgets_only_models_still_to_pull(self):
+        # Flint and Qwen already on disk, Qwen4 the only new pull:
+        # the budget is Qwen4 plus spare (47 GB), not all three
+        # models plus spare (89 GB).
+        self.platform.ollama_installed = True
+        self.platform.server_running = True
+        self.platform.tags = {"flint:latest": {"num_ctx": None},
+                              "qwen3:30b-a3b": {"num_ctx": None}}
+        self.platform.free_bytes = 40_000_000_000
+        self.assertEqual(self.install(with_qwen4=True), 1)
+        self.assertTrue(any("Disk space" in l and "47 GB needed" in l
+                            and "qwen4" in l for l in self.lines),
+                        self.lines)
+        self.assertEqual(self.platform.pulled, [])
+
+        self.platform.free_bytes = 50_000_000_000
+        self.new_manager()
+        self.assertEqual(self.install(with_qwen4=True), 0)
+        self.assertEqual(self.platform.pulled, ["qwen4"])
 
 
 class TestDoctorRepair(ManagerCase):
@@ -632,6 +654,18 @@ class TestDefaultChoices(ManagerCase):
         self.assertTrue(choices["with_qwen"])
         self.assertTrue(choices["with_comfyui"])
         self.assertFalse(choices["set_default"])
+        # Qwen4 is opt-in, unlike the full-stack models.
+        self.assertFalse(choices["with_qwen4"])
+        self.assertEqual(choices["qwen4_num_ctx"], 131072)
+
+    def test_qwen4_opt_in_by_flag_and_env(self):
+        self.assertTrue(
+            self.mgr.resolve_choices(with_qwen4=True)["with_qwen4"])
+        with mock.patch.dict(os.environ, {"WITH_QWEN4": "1"}):
+            self.assertTrue(
+                self.new_manager().resolve_choices()["with_qwen4"])
+        self.assertFalse(
+            self.new_manager().resolve_choices(with_qwen4=False)["with_qwen4"])
 
     def test_set_default_is_recorded_as_an_opt_in(self):
         self.assertTrue(self.mgr.resolve_choices(set_default=True)["set_default"])
@@ -740,6 +774,39 @@ class TestRenderConfigChoices(ManagerCase):
                              list(provider["models"].keys()))
             self.assertIn("flint-opencode:latest", provider["models"])
 
+    def test_qwen4_out_by_default_removes_qwen4_everywhere(self):
+        cfg = json.loads(mgr.render_config(131072))
+        self.assertNotIn("model", cfg)
+        for provider in cfg["provider"].values():
+            self.assertFalse(any(k.startswith("qwen4")
+                                 for k in provider["models"]))
+            self.assertFalse(any(k.startswith("qwen4")
+                                 for k in provider["whitelist"]))
+            self.assertEqual(provider["whitelist"],
+                             list(provider["models"].keys()))
+            self.assertIn("qwen-opencode:latest", provider["models"])
+
+    def test_qwen4_in_adds_it_to_both_providers_at_its_pin(self):
+        cfg = json.loads(mgr.render_config(262144, with_qwen4=True))
+        for provider in cfg["provider"].values():
+            qwen4 = provider["models"]["qwen4-opencode:latest"]
+            self.assertEqual(qwen4["limit"]["context"], 131072)
+            self.assertEqual(qwen4["limit"]["output"], 32768)
+            self.assertTrue(qwen4["tool_call"])
+            self.assertIn("qwen4-opencode:latest", provider["whitelist"])
+
+    def test_qwen_out_with_qwen4_in_keeps_only_qwen4(self):
+        # The prefix trap: "qwen4-opencode" starts with "qwen", so
+        # opting Qwen3 out must not drag Qwen4 out with it, and the
+        # reverse must hold too (covered by the default render test).
+        cfg = json.loads(mgr.render_config(131072, with_qwen=False,
+                                           with_qwen4=True))
+        for provider in cfg["provider"].values():
+            self.assertNotIn("qwen-opencode:latest", provider["models"])
+            self.assertIn("qwen4-opencode:latest", provider["models"])
+            self.assertEqual(provider["whitelist"],
+                             list(provider["models"].keys()))
+
     def test_flint_out_keeps_qwen_at_its_own_pin(self):
         cfg = json.loads(mgr.render_config(262144, with_flint=False))
         for provider in cfg["provider"].values():
@@ -752,6 +819,10 @@ class TestRenderConfigChoices(ManagerCase):
         qwen = json.loads(mgr.render_config(131072, with_flint=False,
                                             set_default=True))
         self.assertEqual(qwen["model"], "ollama/qwen-opencode:latest")
+        qwen4 = json.loads(mgr.render_config(
+            131072, with_flint=False, with_qwen=False, with_qwen4=True,
+            set_default=True))
+        self.assertEqual(qwen4["model"], "ollama/qwen4-opencode:latest")
 
 
 class TestNoFlintInstall(ManagerCase):
@@ -770,6 +841,62 @@ class TestNoFlintInstall(ManagerCase):
         state = json.loads((self.root / "state.json").read_bytes())
         self.assertFalse(state["choices"]["with_flint"])
         self.assertTrue(state["choices"]["with_qwen"])
+
+
+class TestQwen4Install(ManagerCase):
+    def test_install_with_qwen4_pulls_and_builds_it(self):
+        self.assertEqual(self.install(with_qwen4=True), 0)
+        self.assertEqual(self.platform.pulled,
+                         ["flint", "qwen3:30b-a3b", "qwen4"])
+        self.assertEqual(self.platform.created,
+                         ["flint-opencode", "qwen-opencode", "qwen4-opencode"])
+        self.assertEqual(
+            self.platform.tags["qwen4-opencode:latest"]["num_ctx"], 131072)
+        self.assert_doctor_healthy()
+        cfg = json.loads(self.installed_config())
+        for provider in cfg["provider"].values():
+            qwen4 = provider["models"]["qwen4-opencode:latest"]
+            self.assertEqual(qwen4["limit"],
+                             {"context": 131072, "output": 32768})
+            self.assertIn("qwen4-opencode:latest", provider["whitelist"])
+        state = json.loads((self.root / "state.json").read_bytes())
+        self.assertTrue(state["choices"]["with_qwen4"])
+
+    def test_pull_announces_itself_and_heartbeats(self):
+        # A captured-output pull must not look like a hang: the start
+        # line names the model and size, and a heartbeat reports
+        # elapsed time while the pull is still running.
+        self.mgr.pull_heartbeat_seconds = 0.05
+        real_run = self.platform.run
+
+        def slow_pull(argv, timeout=None, input_bytes=None):
+            if [str(a) for a in argv[:2]] == ["ollama", "pull"]:
+                time.sleep(0.3)
+            return real_run(argv, timeout=timeout,
+                            input_bytes=input_bytes)
+
+        self.platform.run = slow_pull
+        self.assertEqual(self.install(with_flint=False, with_qwen=False,
+                                      with_qwen4=True), 0)
+        self.assertTrue(any(l.startswith("W4 pulling qwen4")
+                            and "37 GB" in l for l in self.lines),
+                        self.lines)
+        self.assertTrue(any(l.startswith("W4 still pulling qwen4")
+                            for l in self.lines), self.lines)
+
+    def test_qwen4_only_install_is_valid(self):
+        self.assertEqual(self.install(with_flint=False, with_qwen=False,
+                                      with_qwen4=True, set_default=True), 0)
+        self.assertEqual(self.platform.pulled, ["qwen4"])
+        self.assertEqual(self.platform.created, ["qwen4-opencode"])
+        self.assert_doctor_healthy()
+        cfg = json.loads(self.installed_config())
+        self.assertEqual(cfg["model"], "ollama/qwen4-opencode:latest")
+        for provider in cfg["provider"].values():
+            self.assertEqual(list(provider["models"].keys()),
+                             ["qwen4-opencode:latest"])
+            self.assertEqual(provider["whitelist"],
+                             ["qwen4-opencode:latest"])
 
 
 class TestStubsAndCli(ManagerCase):
@@ -803,15 +930,20 @@ class TestTemplates(ManagerCase):
                 .replace("\r\n", "\n")
         flint = repo_text("models/Modelfile.flint-opencode")
         qwen = repo_text("models/Modelfile.qwen-opencode")
+        qwen4 = repo_text("models/Modelfile.qwen4-opencode")
         config = repo_text("config/opencode.json")
         self.assertEqual(mgr.FLINT_MODELF_TEMPLATE, flint)
         self.assertEqual(mgr.QWEN_MODELF_TEMPLATE, qwen)
+        self.assertEqual(mgr.QWEN4_MODELF_TEMPLATE, qwen4)
         self.assertEqual(mgr.CONFIG_TEMPLATE_JSON, config)
 
     def test_rendered_default_config_matches_the_repo_template(self):
         repo_cfg = json.loads((REPO_ROOT / "config" / "opencode.json")
                               .read_bytes())
-        rendered = json.loads(mgr.render_config(131072))
+        # The shipped template is the full config including the
+        # opt-in Qwen4, so full parity needs with_qwen4=True; the
+        # default render (an install that did not opt in) omits it.
+        rendered = json.loads(mgr.render_config(131072, with_qwen4=True))
         self.assertEqual(rendered, repo_cfg)
 
 

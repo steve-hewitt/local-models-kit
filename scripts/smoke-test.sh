@@ -22,7 +22,8 @@ KIT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MODEL_TAG="${MODEL_TAG:-flint}"
 EXPECTED_CTX="${NUM_CTX:-131072}"
 case "$MODEL_TAG" in
-  qwen*) EXPECTED_CTX="${QWEN_NUM_CTX:-131072}" ;;
+  qwen4*) EXPECTED_CTX="${QWEN4_NUM_CTX:-131072}" ;;
+  qwen*)  EXPECTED_CTX="${QWEN_NUM_CTX:-131072}" ;;
 esac
 FAIL=0
 WARN=0
@@ -33,6 +34,7 @@ WARN=0
 case "$MODEL_TAG" in
   *-opencode|*-opencode:*) SELECTED="$MODEL_TAG" ;;
   flint*) SELECTED="${CUSTOM_MODEL_TAG:-flint-opencode}" ;;
+  qwen4*) SELECTED="${QWEN4_CUSTOM_TAG:-qwen4-opencode}" ;;
   qwen*)  SELECTED="${QWEN_CUSTOM_TAG:-qwen-opencode}" ;;
   *)      SELECTED="$MODEL_TAG" ;;
 esac
@@ -81,7 +83,7 @@ root = sys.argv[2]
 def modelfile_ctx(name):
     text = open(f"{root}/models/Modelfile.{name}").read()
     return int(re.search(r"PARAMETER num_ctx (\d+)", text).group(1))
-family_ctx = {"flint": modelfile_ctx("flint-opencode"), "qwen": modelfile_ctx("qwen-opencode")}
+family_ctx = {"flint": modelfile_ctx("flint-opencode"), "qwen": modelfile_ctx("qwen-opencode"), "qwen4": modelfile_ctx("qwen4-opencode")}
 default = cfg.get("model")
 if default and (str(default).startswith("ollama/") or str(default).startswith("headroom/")):
     assert "-opencode" in str(default), f"kit default {default!r} is not a context-pinned *-opencode variant"

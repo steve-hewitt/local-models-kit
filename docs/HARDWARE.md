@@ -11,6 +11,7 @@ Unified memory means one pool serves OS, apps, weights, and KV cache.
 | --- | --- | --- |
 | Flint weights (`flint`, quantized) | 23 GB | Ollama library listing, 2026-10-22 |
 | Qwen3-30B-A3B weights (`qwen3:30b-a3b`) | about 19 GB | Ollama registry, 2026-10-22 |
+| Qwen4-35B-A3B weights (`qwen4`, default tag) | about 37 GB | Ollama library, 2026-12-03; opt-in model, not in the default install |
 | KV cache at 128K context | model-dependent; Qwen about 13 GB; Flint unpublished | grows linearly with context |
 | Windows + desktop apps | 8 to 12 GB typical | measure yours |
 | Headroom + its ML models | about 0.5 to 1 GB | plus about 500 MB one-time download |
@@ -31,6 +32,15 @@ per 1024 by 1024 image. A loaded Flint or Qwen plus its 128K KV cache is the
 same size class, so the two stacks do not fit at once. The manager's `switch`
 verb unloads one side before starting the other. One stack at a time is a
 sizing rule, not a preference.
+
+## Qwen4 and the GPU allocation
+
+The reference setup allocates 48 GB of the 64 GB pool to the GPU (see the
+ComfyUI section below). The Qwen4 default tag at about 37 GB fits inside
+that allocation with about 11 GB spare for its KV cache at the 128K pin.
+The larger Qwen4 builds do not fit the allocation: the FP8 build is
+about 57 GB and the BF16 build is about 114 GB, so neither is a Biff
+option at this allocation. Pull the default `qwen4` tag only.
 
 ## Context settings ladder
 

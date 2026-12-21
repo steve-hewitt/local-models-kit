@@ -20,7 +20,9 @@ $ModelTag = if ($env:MODEL_TAG) { $env:MODEL_TAG } else { "flint" }
 # tag that was pulled: the shipped Modelfiles hardcode a FROM line for
 # the family default, so building from one directly would pull and pin
 # that default even when MODEL_TAG names another tag in the family.
-if ($ModelTag -like "qwen*") {
+if ($ModelTag -like "qwen4*") {
+    $Modelfile = "models/Modelfile.qwen4-opencode"; $DefaultCustom = "qwen4-opencode"
+} elseif ($ModelTag -like "qwen*") {
     $Modelfile = "models/Modelfile.qwen-opencode"; $DefaultCustom = "qwen-opencode"
 } elseif ($ModelTag -like "flint*") {
     $Modelfile = "models/Modelfile.flint-opencode"; $DefaultCustom = "flint-opencode"
@@ -37,6 +39,7 @@ $CustomTag = if ($env:CUSTOM_MODEL_TAG) { $env:CUSTOM_MODEL_TAG } else { $Defaul
 # variants and into the installed config below.
 $NumCtx = if ($env:NUM_CTX) { $env:NUM_CTX } else { "131072" }
 $QwenNumCtx = if ($env:QWEN_NUM_CTX) { $env:QWEN_NUM_CTX } else { "131072" }
+$Qwen4NumCtx = if ($env:QWEN4_NUM_CTX) { $env:QWEN4_NUM_CTX } else { "131072" }
 $MinOllama = [version]"0.40.8"
 
 # $ErrorActionPreference = "Stop" does not stop on a native command's
@@ -124,7 +127,7 @@ CheckNative "ollama pull $ModelTag"
 $BuiltName = $null
 $BuiltFrom = $null
 if ($Modelfile) {
-    $PrimaryCtx = if ($ModelTag -like "qwen*") { $QwenNumCtx } else { $NumCtx }
+    $PrimaryCtx = if ($ModelTag -like "qwen4*") { $Qwen4NumCtx } elseif ($ModelTag -like "qwen*") { $QwenNumCtx } else { $NumCtx }
     BuildVariant $CustomTag $ModelTag $Modelfile $PrimaryCtx
     $BuiltName = $CustomTag
     $BuiltFrom = $ModelTag
@@ -148,6 +151,20 @@ if ($env:WITH_QWEN -eq "1") {
     }
 }
 
+# --- Optional Qwen4 model (opt-in, not part of the default install) ---------
+if ($env:WITH_QWEN4 -eq "1") {
+    $Qwen4Tag = if ($env:QWEN4_TAG) { $env:QWEN4_TAG } else { "qwen4" }
+    $Qwen4Custom = if ($env:QWEN4_CUSTOM_TAG) { $env:QWEN4_CUSTOM_TAG } else { "qwen4-opencode" }
+    Write-Host "Pulling optional model $Qwen4Tag (about 37 GB, one-time)..."
+    ollama pull $Qwen4Tag
+    CheckNative "ollama pull $Qwen4Tag"
+    if ($BuiltName -eq $Qwen4Custom -and $BuiltFrom -eq $Qwen4Tag) {
+        Write-Host "Variant $Qwen4Custom was already built from $Qwen4Tag above; skipping the duplicate build."
+    } else {
+        BuildVariant $Qwen4Custom $Qwen4Tag "models/Modelfile.qwen4-opencode" $Qwen4NumCtx
+    }
+}
+
 # --- OpenCode config ------------------------------------------------------
 # Merge only the kit's two provider blocks into an existing config. The
 # installed context limits and picker labels are written from NUM_CTX /
@@ -162,7 +179,7 @@ function InstallConfig($Dest) {
     $cfg = Get-Content "$KitRoot\config\opencode.json" -Raw | ConvertFrom-Json
     foreach ($pname in $cfg.provider.PSObject.Properties.Name) {
         foreach ($key in $cfg.provider.$pname.models.PSObject.Properties.Name) {
-            $ctx = if ($key -like "qwen*") { [int]$QwenNumCtx } else { [int]$NumCtx }
+            $ctx = if ($key -like "qwen4*") { [int]$Qwen4NumCtx } elseif ($key -like "qwen*") { [int]$QwenNumCtx } else { [int]$NumCtx }
             $cfg.provider.$pname.models.$key.limit.context = $ctx
             $cfg.provider.$pname.models.$key.name = $cfg.provider.$pname.models.$key.name -replace "128K", (CtxLabel $ctx)
         }
@@ -189,14 +206,14 @@ function InstallConfig($Dest) {
         $existing.provider | Add-Member -MemberType NoteProperty -Name $pname -Value $cfg.provider.$pname -Force
     }
     if ($env:KIT_SET_DEFAULT -eq "1") {
-        if ($BuiltName -in @("flint-opencode", "qwen-opencode")) {
+        if ($BuiltName -in @("flint-opencode", "qwen-opencode", "qwen4-opencode")) {
             $existing | Add-Member -MemberType NoteProperty -Name model -Value "ollama/${BuiltName}:latest" -Force
         } else {
             Write-Warning "KIT_SET_DEFAULT=1 but no standard pinned variant was built; no model field was written."
         }
     }
     ($existing | ConvertTo-Json -Depth 20) | Set-Content $Dest
-    Write-Host "Kit provider blocks merged into $Dest (Flint context $NumCtx, Qwen context $QwenNumCtx)"
+    Write-Host "Kit provider blocks merged into $Dest (Flint context $NumCtx, Qwen context $QwenNumCtx, Qwen4 context $Qwen4NumCtx)"
 }
 # ServerOnly skips this too: the config belongs to the OpenCode side,
 # which in that topology is the WSL home directory, not Windows.
